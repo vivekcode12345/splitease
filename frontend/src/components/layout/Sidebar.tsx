@@ -78,7 +78,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                                             {group.name}
                                         </p>
                                         <p className="text-xs text-slate-500 truncate">
-                                            {group.memberCount} member{s === 1 ? '' : 's'}
+                                            {group.memberCount} member{"".concat(s === 1 ? "" : "s")}
                                             • {group.userRole}
                                         </p>
                                     </div>

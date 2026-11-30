@@ -71,7 +71,7 @@ export interface ExpenseResponse {
     totalAmount: string;
     splitType: SplitType;
     category: string;
-    paidBy: number;
+    paidById: number;
     paidByName: string;
     splits: ExpenseSplitResponse[];
     createdAt: string;
@@ -88,7 +88,7 @@ export interface CreateExpenseRequest {
     totalAmount: string;
     splitType: SplitType;
     category: string;
-    paidBy: number;
+    paidById: number;
     splits: CreateExpenseSplitRequest[];
 }
 

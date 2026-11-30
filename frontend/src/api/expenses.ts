@@ -3,7 +3,7 @@ import axios, { AxiosError } from './client';
 const API_BASE = 'http://localhost:8080/api';
 
 export const expensesApi = {
-  create: async (groupId: number, data: {
+  create: async (data: {
     description: string;
     totalAmount: number;
     paidById: number;

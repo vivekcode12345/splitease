@@ -17,7 +17,6 @@ interface AddExpenseModalProps {
         paidBy: number;
         splits: CreateExpenseSplitRequest[];
     }) => void;
-    groupId: number;
 }
 
 const SplitTypeLabels: Record<string, string> = {
@@ -30,7 +29,6 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
     isOpen,
     onClose,
     onSuccess,
-    groupId,
 }) => {
     const [splitType, setSplitType] = React.useState<'EQUAL' | 'EXACT' | 'PERCENTAGE'>('EQUAL');
     const [selectedParticipants, setSelectedParticipants] = React.useState<Set<number>>(new Set());
@@ -133,10 +131,10 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
         try {
             const request: CreateExpenseRequest = {
                 description: form.description,
-                totalAmount: String(form.totalAmount),
+                totalAmount: form.totalAmount,
                 splitType,
                 category: form.category,
-                paidBy: form.paidBy,
+                paidById: form.paidBy,
                 splits: splits.map((s) => ({
                     userId: s.userId,
                     owedAmount:
@@ -145,8 +143,19 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                         splitType === 'PERCENTAGE' ? s.percentage : undefined,
                 })),
             };
-            await expensesApi.create(groupId, request);
-            onSuccess();
+            await expensesApi.create(request);
+            onSuccess?.({
+                description: form.description,
+                totalAmount: form.totalAmount,
+                splitType,
+                category: form.category,
+                paidBy: form.paidBy,
+                splits: splits.map((s) => ({
+                    userId: s.userId,
+                    owedAmount: splitType === 'EXACT' ? s.owedAmount : undefined,
+                    percentage: splitType === 'PERCENTAGE' ? s.percentage : undefined,
+                }))
+            })
         } catch (err: any) {
             setToast({
                 message: err.message || 'Failed to create expense',
