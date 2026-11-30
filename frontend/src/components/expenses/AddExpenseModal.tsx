@@ -133,7 +133,7 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
         try {
             const request: CreateExpenseRequest = {
                 description: form.description,
-                totalAmount: form.totalAmount,
+                totalAmount: String(form.totalAmount),
                 splitType,
                 category: form.category,
                 paidBy: form.paidBy,
