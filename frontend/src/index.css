@@ -1,32 +1,32 @@
 @import "tailwindcss";
 
 @theme {
-    --color-emerald-50: #ECFDF5;
-    --color-emerald-100: #D1FAE5;
-    --color-emerald-500: #10B981;
-    --color-emerald-600: #059669;
-    --color-emerald-700: #047857;
+  --color-emerald-50: #ecfdf5;
+  --color-emerald-100: #d1fae5;
+  --color-emerald-500: #10b981;
+  --color-emerald-600: #059669;
+  --color-emerald-700: #047857;
 
-    --color-rose-50: #FFF1F2;
-    --color-rose-100: #FFE4E6;
-    --color-rose-500: #F43F5E;
-    --color-rose-600: #E11D48;
+  --color-rose-50: #fff1f2;
+  --color-rose-100: #ffe4e6;
+  --color-rose-500: #f43f5e;
+  --color-rose-600: #e11d48;
 
-    --color-slate-50: #F8FAFC;
-    --color-slate-100: #F1F5F9;
-    --color-slate-200: #E2E8F0;
-    --color-slate-500: #64748B;
-    --color-slate-600: #475569;
-    --color-slate-700: #334155;
-    --color-slate-900: #0F172A;
+  --color-slate-50: #f8fafc;
+  --color-slate-100: #f1f5f9;
+  --color-slate-200: #e2e8f0;
+  --color-slate-500: #64748b;
+  --color-slate-600: #475569;
+  --color-slate-700: #334155;
+  --color-slate-900: #0f172a;
 
-    --font-sans: 'Inter', sans-serif;
-    --font-mono: 'JetBrains Mono', monospace;
+  --font-sans: "Inter", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
 }
 
 body {
-    margin: 0;
-    font-family: var(--font-sans);
-    background-color: var(--color-slate-50);
-    color: var(--color-slate-900);
+  margin: 0;
+  font-family: var(--font-sans);
+  background-color: var(--color-slate-50);
+  color: var(--color-slate-900);
 }

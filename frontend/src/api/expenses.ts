@@ -1,13 +1,13 @@
-import axios, { AxiosError } from './client';
+import axios, { AxiosError } from "./client";
 
-const API_BASE = 'http://localhost:8080/api';
+const API_BASE = "http://localhost:8080/api";
 
 export const expensesApi = {
   create: async (data: {
     description: string;
     totalAmount: number;
     paidById: number;
-    splitType: 'EQUAL' | 'EXACT' | 'PERCENTAGE';
+    splitType: "EQUAL" | "EXACT" | "PERCENTAGE";
     category: string;
     splits: { userId: number; owedAmount?: number; percentage?: number }[];
   }) => {

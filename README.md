@@ -57,16 +57,16 @@ No Spring Boot, Maven, external application server, or ORM is required.
 
 ## Technology Stack
 
-| Layer | Technology |
-|---|---|
-| Language | Java 17+ |
-| HTTP server | JDK `com.sun.net.httpserver.HttpServer` |
-| Database | MySQL 8 |
+| Layer           | Technology                                 |
+| --------------- | ------------------------------------------ |
+| Language        | Java 17+                                   |
+| HTTP server     | JDK `com.sun.net.httpserver.HttpServer`    |
+| Database        | MySQL 8                                    |
 | Database access | JDBC, `DriverManager`, prepared statements |
-| JDBC driver | MySQL Connector/J 8.4.0 |
-| Frontend | Server-rendered HTML, Tailwind CSS |
-| Charts | Chart.js |
-| Build | `javac` and `java` |
+| JDBC driver     | MySQL Connector/J 8.4.0                    |
+| Frontend        | Server-rendered HTML, Tailwind CSS         |
+| Charts          | Chart.js                                   |
+| Build           | `javac` and `java`                         |
 
 ---
 
@@ -197,13 +197,13 @@ export DB_PASSWORD=''
 
 ## HTTP Routes
 
-| Method | Route | Description |
-|---|---|---|
-| `GET` | `/` | Render the dashboard and live balances |
-| `POST` | `/add-user` | Add a member |
-| `POST` | `/add-expense` | Create an expense and equal splits |
-| `GET` | `/settle?user_id=<id>` | Mark a member's pending splits as settled |
-| `POST` | `/delete-member` | Delete a member and re-split remaining expenses |
+| Method | Route                  | Description                                     |
+| ------ | ---------------------- | ----------------------------------------------- |
+| `GET`  | `/`                    | Render the dashboard and live balances          |
+| `POST` | `/add-user`            | Add a member                                    |
+| `POST` | `/add-expense`         | Create an expense and equal splits              |
+| `GET`  | `/settle?user_id=<id>` | Mark a member's pending splits as settled       |
+| `POST` | `/delete-member`       | Delete a member and re-split remaining expenses |
 
 ---
 

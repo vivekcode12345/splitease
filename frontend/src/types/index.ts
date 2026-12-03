@@ -79,13 +79,13 @@ export interface ExpenseResponse {
 
 export interface CreateExpenseSplitRequest {
     userId: number;
-    owedAmount?: string;
-    percentage?: string;
+    owedAmount?: number;
+    percentage?: number;
 }
 
 export interface CreateExpenseRequest {
     description: string;
-    totalAmount: string;
+    totalAmount: number;
     splitType: SplitType;
     category: string;
     paidById: number;

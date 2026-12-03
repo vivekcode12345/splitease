@@ -66,9 +66,9 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
         setSplits(
             ids.map((id) => ({
                 userId: id,
-                owedAmount: share.toFixed(2),
-            })
-        ));
+                owedAmount: Number(share.toFixed(2)),
+            }))
+        );
     };
 
     const handleSplitTypeChange = (type: 'EQUAL' | 'EXACT' | 'PERCENTAGE') => {
@@ -79,10 +79,10 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
             setSplits(
                 Array.from(selectedParticipants).map((id) => ({
                     userId: id,
-                    owedAmount: type === 'EXACT' ? '' : '0',
-                    percentage: type === 'PERCENTAGE' ? '0' : undefined,
-                })
-            ));
+                    owedAmount: type === 'EXACT' ? Number('') : undefined,
+                    percentage: type === 'PERCENTAGE' ? Number('0') : undefined,
+                }))
+            );
         }
     };
 
@@ -105,7 +105,7 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
         if (splits.length === 0) newErrors.splits = 'At least one participant required';
 
         if (splitType === 'EXACT') {
-            const sum = splits.reduce((acc, s) => acc + parseFloat(s.owedAmount || '0'), 0);
+            const sum = splits.reduce((acc, s) => acc + Number(s.owedAmount || 0), 0);
             const total = form.totalAmount;
             if (Math.abs(sum - total) > 0.01) {
                 newErrors.splits = `Split amounts must total ₹${total.toFixed(2)} (current: ₹${sum.toFixed(2)})`;
@@ -113,7 +113,7 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
         }
 
         if (splitType === 'PERCENTAGE') {
-            const sum = splits.reduce((acc, s) => acc + parseFloat(s.percentage || '0'), 0);
+            const sum = splits.reduce((acc, s) => acc + Number(s.percentage || 0), 0);
             if (Math.abs(sum - 100) > 0.01) {
                 newErrors.splits = `Percentages must total 100% (current: ${sum.toFixed(2)}%)`;
             }
