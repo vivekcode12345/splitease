@@ -4,12 +4,12 @@
 -- Add split_type and optimistic-lock version to expenses.
 -- (category already exists from V1.)
 ALTER TABLE expenses
-    ADD COLUMN IF NOT EXISTS split_type VARCHAR(20) NOT NULL DEFAULT 'EQUAL' AFTER total_amount,
-    ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 0 AFTER updated_at;
+    ADD COLUMN split_type VARCHAR(20) NOT NULL DEFAULT 'EQUAL' AFTER total_amount,
+    ADD COLUMN version BIGINT NOT NULL DEFAULT 0 AFTER updated_at;
 
 -- Add optional percentage column to expense_splits for PERCENTAGE split type.
 ALTER TABLE expense_splits
-    ADD COLUMN IF NOT EXISTS percentage DECIMAL(5, 2) NULL AFTER owed_amount;
+    ADD COLUMN percentage DECIMAL(5, 2) NULL AFTER owed_amount;
 
 -- Settlements table: records money paid between two group members to settle debt.
 CREATE TABLE IF NOT EXISTS settlements (
@@ -29,6 +29,6 @@ CREATE TABLE IF NOT EXISTS settlements (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Indexes for settlement lookups.
-CREATE INDEX IF NOT EXISTS idx_settlements_group ON settlements(group_id);
-CREATE INDEX IF NOT EXISTS idx_settlements_payer ON settlements(payer_id);
-CREATE INDEX IF NOT EXISTS idx_settlements_payee ON settlements(payee_id);
+CREATE INDEX idx_settlements_group ON settlements(group_id);
+CREATE INDEX idx_settlements_payer ON settlements(payer_id);
+CREATE INDEX idx_settlements_payee ON settlements(payee_id);

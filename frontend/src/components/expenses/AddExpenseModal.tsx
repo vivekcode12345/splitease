@@ -9,6 +9,7 @@ import { Toast } from '../ui/Toast';
 interface AddExpenseModalProps {
     isOpen: boolean;
     onClose: () => void;
+    groupId: number;
     onSuccess: (data: {
         description: string;
         totalAmount: number;
@@ -166,3 +167,5 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
         }
     };
 }
+
+export { AddExpenseModal };
