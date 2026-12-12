@@ -3,6 +3,7 @@ package com.splitease.group;
 import com.splitease.group.dto.CreateGroupRequest;
 import com.splitease.group.dto.GroupResponse;
 import com.splitease.group.dto.JoinGroupRequest;
+import com.splitease.group.dto.UpdateMemberRoleRequest;
 import com.splitease.common.dto.ErrorResponse;
 import com.splitease.common.exception.ApiException;
 import com.splitease.user.User;
@@ -32,6 +33,7 @@ public class GroupController {
     private final ExpenseGroupRepository groupRepository;
     private final GroupMemberRepository memberRepository;
     private final UserRepository userRepository;
+    private final GroupMemberLifecycleService memberLifecycleService;
 
     @Value("${app.group.invite-code-length:8}")
     private int inviteCodeLength;
@@ -150,6 +152,48 @@ public class GroupController {
 
         GroupResponse response = GroupResponse.from(group, member.getRole(), members.size(), members, users);
         return ResponseEntity.ok(response);
+    }
+
+    @DeleteMapping("/{groupId}/members/me")
+    @Operation(summary = "Leave a group when the authenticated member has a settled balance.",
+            security = @SecurityRequirement(name = "bearerAuth"))
+    @ApiResponse(responseCode = "409", description = "The balance or group membership rules prevent leaving.",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    public ResponseEntity<Void> leaveGroup(
+            @PathVariable Long groupId,
+            Authentication authentication) {
+        User currentUser = (User) authentication.getPrincipal();
+        memberLifecycleService.leave(groupId, currentUser.getId());
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/{groupId}/members/{userId}")
+    @Operation(summary = "Remove a settled member from a group as an admin.",
+            security = @SecurityRequirement(name = "bearerAuth"))
+    @ApiResponse(responseCode = "409", description = "The balance or group membership rules prevent removal.",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    public ResponseEntity<Void> removeMember(
+            @PathVariable Long groupId,
+            @PathVariable Long userId,
+            Authentication authentication) {
+        User currentUser = (User) authentication.getPrincipal();
+        memberLifecycleService.remove(groupId, currentUser.getId(), userId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping("/{groupId}/members/{userId}/role")
+    @Operation(summary = "Change a group member's role as an admin.",
+            security = @SecurityRequirement(name = "bearerAuth"))
+    @ApiResponse(responseCode = "409", description = "The last admin cannot be demoted.",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    public ResponseEntity<Void> changeMemberRole(
+            @PathVariable Long groupId,
+            @PathVariable Long userId,
+            @Valid @RequestBody UpdateMemberRoleRequest request,
+            Authentication authentication) {
+        User currentUser = (User) authentication.getPrincipal();
+        memberLifecycleService.changeRole(groupId, currentUser.getId(), userId, request.getRole());
+        return ResponseEntity.noContent().build();
     }
 
     private String generateUniqueInviteCode() {

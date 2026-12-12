@@ -39,6 +39,7 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -545,6 +546,166 @@ class SpliteaseBackendApplicationTests {
     }
 
     @Test
+    void memberLifecycleRequiresSettledBalanceAndPreservesHistory() throws Exception {
+        TestUser alice = register("Lifecycle Admin", uniqueEmail(), "password-alice");
+        TestUser bob = register("Lifecycle Member", uniqueEmail(), "password-bob");
+        long groupId = createGroup(alice, "Lifecycle group");
+        joinGroup(groupId, alice.token(), bob);
+
+        MvcResult expenseResult = mockMvc.perform(apiPost("/v1/groups/" + groupId + "/expenses")
+                        .header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of(
+                                "description", "Historical shared expense",
+                                "totalAmount", new BigDecimal("10.00"),
+                                "splitType", "EXACT",
+                                "category", "Shared",
+                                "paidBy", alice.id(),
+                                "splits", List.of(Map.of(
+                                        "userId", bob.id(),
+                                        "owedAmount", new BigDecimal("10.00")))))))
+                .andExpect(status().isOk())
+                .andReturn();
+        long expenseId = objectMapper.readTree(expenseResult.getResponse().getContentAsString())
+                .get("id").asLong();
+
+        mockMvc.perform(apiDelete("/v1/groups/" + groupId + "/members/me", bob.token()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("BALANCE_NOT_SETTLED"));
+        mockMvc.perform(apiDelete("/v1/groups/" + groupId + "/members/" + bob.id(), alice.token()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("BALANCE_NOT_SETTLED"));
+
+        mockMvc.perform(apiPost("/v1/groups/" + groupId + "/settlements")
+                        .header("Authorization", bearer(bob.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of(
+                                "payerId", bob.id(),
+                                "payeeId", alice.id(),
+                                "amount", new BigDecimal("10.00")))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(apiDelete("/v1/groups/" + groupId + "/members/me", bob.token()))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(apiGet("/v1/groups/" + groupId + "/expenses", alice.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].id").value(expenseId))
+                .andExpect(jsonPath("$.content[0].splits[0].userName").value("Lifecycle Member"));
+        long expenseVersion = objectMapper.readTree(expenseResult.getResponse().getContentAsString())
+                .get("version").asLong();
+        mockMvc.perform(apiPut("/v1/groups/" + groupId + "/expenses/" + expenseId)
+                        .header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of(
+                                "description", "Updated historical expense",
+                                "totalAmount", new BigDecimal("10.00"),
+                                "splitType", "EXACT",
+                                "category", "Shared",
+                                "paidBy", alice.id(),
+                                "version", expenseVersion,
+                                "splits", List.of(Map.of(
+                                        "userId", bob.id(),
+                                        "owedAmount", new BigDecimal("10.00")))))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_PARTICIPANT"));
+        mockMvc.perform(apiDelete("/v1/groups/" + groupId + "/members/me", alice.token()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("LAST_MEMBER"));
+    }
+
+    @Test
+    void memberRoleAndAdminRulesAreEnforced() throws Exception {
+        TestUser alice = register("Role Admin", uniqueEmail(), "password-alice");
+        TestUser bob = register("Role Member", uniqueEmail(), "password-bob");
+        long groupId = createGroup(alice, "Role group");
+        joinGroup(groupId, alice.token(), bob);
+        String memberPath = "/v1/groups/" + groupId + "/members/";
+
+        mockMvc.perform(apiDelete(memberPath + alice.id(), bob.token()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("NOT_ALLOWED"));
+
+        mockMvc.perform(apiDelete(memberPath + "me", alice.token()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("LAST_ADMIN"));
+
+        mockMvc.perform(apiPut(memberPath + bob.id() + "/role")
+                        .header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("role", "ADMIN"))))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(apiPut(memberPath + alice.id() + "/role")
+                        .header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("role", "MEMBER"))))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(apiPut(memberPath + bob.id() + "/role")
+                        .header("Authorization", bearer(bob.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("role", "MEMBER"))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("LAST_ADMIN"));
+        mockMvc.perform(apiDelete(memberPath + bob.id(), bob.token()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("LAST_ADMIN"));
+
+        mockMvc.perform(apiDelete(memberPath + alice.id(), bob.token()))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(apiDelete(memberPath + "me", bob.token()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("LAST_MEMBER"));
+    }
+
+    @Test
+    void concurrentLeaveAndExpenseCannotRacePastMembershipChecks() throws Exception {
+        TestUser alice = register("Race Admin", uniqueEmail(), "password-alice");
+        TestUser bob = register("Race Member", uniqueEmail(), "password-bob");
+        long groupId = createGroup(alice, "Membership race group");
+        joinGroup(groupId, alice.token(), bob);
+        String body = json(Map.of(
+                "description", "Expense during leave",
+                "totalAmount", new BigDecimal("10.00"),
+                "splitType", "EXACT",
+                "category", "Shared",
+                "paidBy", alice.id(),
+                "splits", List.of(Map.of(
+                        "userId", bob.id(),
+                        "owedAmount", new BigDecimal("10.00")))));
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Future<MvcResult> leave = executor.submit(() ->
+                    performConcurrentLeave(ready, start, groupId, bob.token()));
+            Future<MvcResult> expense = executor.submit(() ->
+                    performConcurrentNewExpense(ready, start, groupId, alice.token(), body));
+            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            MvcResult leaveResult = leave.get(20, TimeUnit.SECONDS);
+            MvcResult expenseResult = expense.get(20, TimeUnit.SECONDS);
+            int leaveStatus = leaveResult.getResponse().getStatus();
+            int expenseStatus = expenseResult.getResponse().getStatus();
+            assertThat(List.of(leaveStatus, expenseStatus)).containsAnyOf(204, 200);
+            assertThat(leaveStatus == 204 && expenseStatus == 200).isFalse();
+            if (leaveStatus == 204) {
+                assertThat(expenseStatus).isEqualTo(400);
+                assertThat(objectMapper.readTree(expenseResult.getResponse().getContentAsString())
+                        .get("code").asText()).isEqualTo("INVALID_PARTICIPANT");
+            } else {
+                assertThat(leaveStatus).isEqualTo(409);
+                assertThat(objectMapper.readTree(leaveResult.getResponse().getContentAsString())
+                        .get("code").asText()).isEqualTo("BALANCE_NOT_SETTLED");
+                assertThat(expenseStatus).isEqualTo(200);
+            }
+        } finally {
+            executor.shutdownNow();
+            assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
     void expenseIdempotencyReplaysResponseAndRejectsChangedBody() throws Exception {
         TestUser alice = register("Idempotent User", uniqueEmail(), "password-alice");
         long groupId = createGroup(alice, "Idempotency group");
@@ -853,6 +1014,19 @@ class SpliteaseBackendApplicationTests {
                 .andExpect(jsonPath("$.totalElements").value(expectedCount));
     }
 
+    private void joinGroup(long groupId, String ownerToken, TestUser member) throws Exception {
+        MvcResult groupResult = mockMvc.perform(apiGet("/v1/groups/" + groupId, ownerToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        String inviteCode = objectMapper.readTree(groupResult.getResponse().getContentAsString())
+                .get("inviteCode").asText();
+        mockMvc.perform(apiPost("/v1/groups/join")
+                        .header("Authorization", bearer(member.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("inviteCode", inviteCode))))
+                .andExpect(status().isOk());
+    }
+
     private void assertBalance(long groupId, String token, long userId, String expected) throws Exception {
         MvcResult result = mockMvc.perform(apiGet("/v1/groups/" + groupId + "/balances", token))
                 .andExpect(status().isOk())
@@ -918,6 +1092,36 @@ class SpliteaseBackendApplicationTests {
                 .andReturn();
     }
 
+    private MvcResult performConcurrentLeave(
+            CountDownLatch ready,
+            CountDownLatch start,
+            long groupId,
+            String token) throws Exception {
+        ready.countDown();
+        if (!start.await(10, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("Timed out waiting to start concurrent member leave");
+        }
+        return mockMvc.perform(apiDelete("/v1/groups/" + groupId + "/members/me", token))
+                .andReturn();
+    }
+
+    private MvcResult performConcurrentNewExpense(
+            CountDownLatch ready,
+            CountDownLatch start,
+            long groupId,
+            String token,
+            String requestBody) throws Exception {
+        ready.countDown();
+        if (!start.await(10, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("Timed out waiting to start concurrent expense creation");
+        }
+        return mockMvc.perform(apiPost("/v1/groups/" + groupId + "/expenses")
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andReturn();
+    }
+
     private MvcResult performConcurrentExpense(
             CountDownLatch ready,
             CountDownLatch start,
@@ -951,6 +1155,11 @@ class SpliteaseBackendApplicationTests {
 
     private static MockHttpServletRequestBuilder apiPut(String path) {
         return put("/api" + path).contextPath("/api").servletPath(path);
+    }
+
+    private static MockHttpServletRequestBuilder apiDelete(String path, String token) {
+        return delete("/api" + path).contextPath("/api").servletPath(path)
+                .header("Authorization", bearer(token));
     }
 
     private static MockHttpServletRequestBuilder apiGet(String path, String token) {
