@@ -1,5 +1,7 @@
 package com.splitease.group;
 
+import com.splitease.activity.ActivityLogService;
+import com.splitease.activity.ActivityType;
 import com.splitease.group.dto.CreateGroupRequest;
 import com.splitease.group.dto.GroupResponse;
 import com.splitease.group.dto.JoinGroupRequest;
@@ -20,6 +22,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
 import java.util.List;
@@ -34,6 +37,7 @@ public class GroupController {
     private final GroupMemberRepository memberRepository;
     private final UserRepository userRepository;
     private final GroupMemberLifecycleService memberLifecycleService;
+    private final ActivityLogService activityLogService;
 
     @Value("${app.group.invite-code-length:8}")
     private int inviteCodeLength;
@@ -42,6 +46,7 @@ public class GroupController {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     @PostMapping
+    @Transactional
     @Operation(summary = "Create a group with the authenticated user as admin.",
             security = @SecurityRequirement(name = "bearerAuth"))
     @ApiResponse(responseCode = "default", description = "Structured error response; see ErrorResponse.code for codes.",
@@ -70,12 +75,15 @@ public class GroupController {
                 .build();
 
         memberRepository.save(adminMember);
+        activityLogService.record(group.getId(), currentUser.getId(), ActivityType.MEMBER_JOINED,
+                "MEMBER", currentUser.getId(), "A member joined the group");
 
         GroupResponse response = GroupResponse.summary(group, GroupRole.ADMIN, 1);
         return ResponseEntity.ok(response);
     }
 
     @PostMapping("/join")
+    @Transactional
     @Operation(summary = "Join a group using its invite code.",
             security = @SecurityRequirement(name = "bearerAuth"))
     @ApiResponse(responseCode = "default", description = "Structured error response; see ErrorResponse.code for codes.",
@@ -100,6 +108,8 @@ public class GroupController {
                 .build();
 
         memberRepository.save(member);
+        activityLogService.record(group.getId(), currentUser.getId(), ActivityType.MEMBER_JOINED,
+                "MEMBER", currentUser.getId(), "A member joined the group");
 
         List<GroupMember> members = memberRepository.findByGroupId(group.getId());
         List<User> users = userRepository.findAllById(members.stream().map(GroupMember::getUserId).toList());

@@ -1,5 +1,7 @@
 package com.splitease.group;
 
+import com.splitease.activity.ActivityLogService;
+import com.splitease.activity.ActivityType;
 import com.splitease.common.exception.ApiException;
 import com.splitease.settlement.SettlementService;
 import com.splitease.settlement.dto.MemberBalanceDto;
@@ -19,6 +21,7 @@ public class GroupMemberLifecycleService {
     private final ExpenseGroupRepository groupRepository;
     private final GroupMemberRepository memberRepository;
     private final SettlementService settlementService;
+    private final ActivityLogService activityLogService;
 
     @Transactional
     public void leave(Long groupId, Long userId) {
@@ -29,6 +32,8 @@ public class GroupMemberLifecycleService {
         ensureSettledBalance(groupId, userId);
         ensureCanRemove(groupId, member);
         memberRepository.delete(member);
+        activityLogService.record(groupId, userId, ActivityType.MEMBER_LEFT,
+                "MEMBER", userId, "A member left the group");
     }
 
     @Transactional
@@ -41,6 +46,8 @@ public class GroupMemberLifecycleService {
         ensureSettledBalance(groupId, targetId);
         ensureCanRemove(groupId, target);
         memberRepository.delete(target);
+        activityLogService.record(groupId, actorId, ActivityType.MEMBER_REMOVED,
+                "MEMBER", targetId, "A member was removed");
     }
 
     @Transactional
@@ -58,8 +65,12 @@ public class GroupMemberLifecycleService {
             throw ApiException.conflict("LAST_ADMIN",
                     "The last admin cannot be demoted while other members remain");
         }
-        target.setRole(role);
-        memberRepository.save(target);
+        if (target.getRole() != role) {
+            target.setRole(role);
+            memberRepository.save(target);
+            activityLogService.record(groupId, actorId, ActivityType.MEMBER_ROLE_CHANGED,
+                    "MEMBER", targetId, "A member's role changed");
+        }
     }
 
     private GroupMember requireAdmin(Long groupId, Long userId) {

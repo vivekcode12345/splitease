@@ -23,9 +23,14 @@ public record Pagination(int page, int size, String sortField, Sort.Direction di
         return parse(page, size, "settledAt", Sort.Direction.DESC);
     }
 
+    public static Pagination custom(String page, String size, String sortField, Sort.Direction direction) {
+        return parse(page, size, sortField, direction);
+    }
+
     public Pageable pageable() {
         try {
-            return PageRequest.of(page, size, Sort.by(direction, sortField));
+            return PageRequest.of(page, size,
+                    Sort.by(direction, sortField).and(Sort.by(direction, "id")));
         } catch (IllegalArgumentException ex) {
             throw invalid("page and size are outside the supported range");
         }

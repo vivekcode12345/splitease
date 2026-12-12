@@ -3,6 +3,9 @@ package com.splitease;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.splitease.common.idempotency.IdempotencyRepository;
+import com.splitease.activity.ActivityLogRepository;
+import com.splitease.activity.ActivityLogService;
+import com.splitease.activity.ActivityType;
 import com.splitease.expense.ExpenseRepository;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
@@ -10,6 +13,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
@@ -64,6 +69,9 @@ class SpliteaseBackendApplicationTests {
     @Autowired private ExpenseRepository expenseRepository;
     @Autowired private IdempotencyRepository idempotencyRepository;
     @Autowired private EntityManagerFactory entityManagerFactory;
+    @Autowired private ActivityLogRepository activityLogRepository;
+    @Autowired private ActivityLogService activityLogService;
+    @Autowired private PlatformTransactionManager transactionManager;
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry registry) {
@@ -706,6 +714,107 @@ class SpliteaseBackendApplicationTests {
     }
 
     @Test
+    void activityFeedRecordsEveryBusinessEventAndRollsBackAtomically() throws Exception {
+        TestUser alice = register("Activity Admin", uniqueEmail(), "password-alice");
+        TestUser bob = register("Activity Member", uniqueEmail(), "password-bob");
+        TestUser carol = register("Activity Leaver", uniqueEmail(), "password-carol");
+        long groupId = createGroup(alice, "Activity group");
+        assertThat(activityLogRepository.countByGroup_IdAndType(groupId, ActivityType.MEMBER_JOINED)).isEqualTo(1);
+        joinGroup(groupId, alice.token(), bob);
+        joinGroup(groupId, alice.token(), carol);
+        assertThat(activityLogRepository.countByGroup_IdAndType(groupId, ActivityType.MEMBER_JOINED)).isEqualTo(3);
+
+        MvcResult firstExpense = createExpenseForPagination(
+                groupId, alice, "Self expense", "Shared", "10.00");
+        long firstExpenseId = objectMapper.readTree(firstExpense.getResponse().getContentAsString())
+                .get("id").asLong();
+        long firstVersion = objectMapper.readTree(firstExpense.getResponse().getContentAsString())
+                .get("version").asLong();
+        assertThat(activityLogRepository.countByGroup_IdAndType(groupId, ActivityType.EXPENSE_CREATED)).isEqualTo(1);
+        mockMvc.perform(apiPut("/v1/groups/" + groupId + "/expenses/" + firstExpenseId)
+                        .header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of(
+                                "description", "Edited self expense",
+                                "totalAmount", new BigDecimal("10.00"),
+                                "splitType", "EXACT",
+                                "category", "Shared",
+                                "paidBy", alice.id(),
+                                "version", firstVersion,
+                                "splits", List.of(Map.of(
+                                        "userId", alice.id(),
+                                        "owedAmount", new BigDecimal("10.00")))))))
+                .andExpect(status().isOk());
+        assertThat(activityLogRepository.countByGroup_IdAndType(groupId, ActivityType.EXPENSE_EDITED)).isEqualTo(1);
+
+        MvcResult disposable = createExpenseForPagination(
+                groupId, alice, "Disposable", "Shared", "5.00");
+        long disposableId = objectMapper.readTree(disposable.getResponse().getContentAsString())
+                .get("id").asLong();
+        mockMvc.perform(apiDelete("/v1/groups/" + groupId + "/expenses/" + disposableId, alice.token()))
+                .andExpect(status().isNoContent());
+        assertThat(activityLogRepository.countByGroup_IdAndType(groupId, ActivityType.EXPENSE_DELETED)).isEqualTo(1);
+        assertThat(activityLogRepository.countByGroup_IdAndType(groupId, ActivityType.EXPENSE_CREATED)).isEqualTo(2);
+
+        MvcResult debt = mockMvc.perform(apiPost("/v1/groups/" + groupId + "/expenses")
+                        .header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of(
+                                "description", "Debt before settlement",
+                                "totalAmount", new BigDecimal("12.00"),
+                                "splitType", "EXACT",
+                                "category", "Shared",
+                                "paidBy", alice.id(),
+                                "splits", List.of(Map.of(
+                                        "userId", bob.id(),
+                                        "owedAmount", new BigDecimal("12.00")))))))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(debt).isNotNull();
+        assertThat(activityLogRepository.countByGroup_IdAndType(groupId, ActivityType.EXPENSE_CREATED)).isEqualTo(3);
+        mockMvc.perform(apiPost("/v1/groups/" + groupId + "/settlements")
+                        .header("Authorization", bearer(bob.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of(
+                                "payerId", bob.id(),
+                                "payeeId", alice.id(),
+                                "amount", new BigDecimal("12.00")))))
+                .andExpect(status().isOk());
+        assertThat(activityLogRepository.countByGroup_IdAndType(groupId, ActivityType.SETTLEMENT_CREATED)).isEqualTo(1);
+
+        mockMvc.perform(apiPut("/v1/groups/" + groupId + "/members/" + bob.id() + "/role")
+                        .header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("role", "ADMIN"))))
+                .andExpect(status().isNoContent());
+        assertThat(activityLogRepository.countByGroup_IdAndType(groupId, ActivityType.MEMBER_ROLE_CHANGED)).isEqualTo(1);
+        mockMvc.perform(apiDelete("/v1/groups/" + groupId + "/members/" + bob.id(), alice.token()))
+                .andExpect(status().isNoContent());
+        assertThat(activityLogRepository.countByGroup_IdAndType(groupId, ActivityType.MEMBER_REMOVED)).isEqualTo(1);
+        mockMvc.perform(apiDelete("/v1/groups/" + groupId + "/members/me", carol.token()))
+                .andExpect(status().isNoContent());
+        assertThat(activityLogRepository.countByGroup_IdAndType(groupId, ActivityType.MEMBER_LEFT)).isEqualTo(1);
+
+        long eventCount = activityLogRepository.countByGroup_Id(groupId);
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
+            activityLogService.record(groupId, alice.id(), ActivityType.EXPENSE_CREATED,
+                    "EXPENSE", 999L, "Expense created");
+            throw new IllegalStateException("roll back test operation");
+        })).isInstanceOf(IllegalStateException.class);
+        assertThat(activityLogRepository.countByGroup_Id(groupId)).isEqualTo(eventCount);
+
+        mockMvc.perform(apiGet("/v1/groups/" + groupId + "/activity?page=0&size=100", alice.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value((int) eventCount))
+                .andExpect(jsonPath("$.content[0].type").value("MEMBER_LEFT"))
+                .andExpect(jsonPath("$.content[0].actor.email").doesNotExist());
+        assertThat(activityLogRepository.findByGroup_IdOrderByCreatedAtDescIdDesc(groupId,
+                org.springframework.data.domain.PageRequest.of(0, 100)).getContent()).allSatisfy(activity ->
+                assertThat(activity.getSummary()).doesNotContain("@"));
+    }
+
+    @Test
     void expenseIdempotencyReplaysResponseAndRejectsChangedBody() throws Exception {
         TestUser alice = register("Idempotent User", uniqueEmail(), "password-alice");
         long groupId = createGroup(alice, "Idempotency group");
@@ -900,6 +1009,9 @@ class SpliteaseBackendApplicationTests {
         mockMvc.perform(apiGet("/v1/groups/" + groupId + "/expenses", bob.token()))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("NOT_MEMBER"));
+        mockMvc.perform(apiGet("/v1/groups/" + groupId + "/activity", bob.token()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("NOT_MEMBER"));
 
         mockMvc.perform(apiPost("/v1/groups/" + groupId + "/expenses")
                         .header("Authorization", bearer(bob.token()))
@@ -989,13 +1101,13 @@ class SpliteaseBackendApplicationTests {
                 email, response.get("token").asText());
     }
 
-    private void createExpenseForPagination(
+    private MvcResult createExpenseForPagination(
             long groupId,
             TestUser user,
             String description,
             String category,
             String amount) throws Exception {
-        mockMvc.perform(apiPost("/v1/groups/" + groupId + "/expenses")
+        return mockMvc.perform(apiPost("/v1/groups/" + groupId + "/expenses")
                         .header("Authorization", bearer(user.token()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of(
@@ -1005,7 +1117,8 @@ class SpliteaseBackendApplicationTests {
                                 "category", category,
                                 "paidBy", user.id(),
                                 "splits", List.of(Map.of("userId", user.id()))))))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andReturn();
     }
 
     private void assertPageCount(String path, String token, long expectedCount) throws Exception {

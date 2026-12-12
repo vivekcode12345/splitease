@@ -1,6 +1,7 @@
 package com.splitease.expense;
 
 import com.splitease.common.exception.ApiException;
+import com.splitease.activity.ActivityLogService;
 import com.splitease.expense.dto.CreateExpenseRequest;
 import com.splitease.expense.dto.CreateExpenseSplitRequest;
 import com.splitease.expense.dto.ExpenseResponse;
@@ -42,6 +43,7 @@ class ExpenseServiceSplitTest {
     @Mock private ExpenseGroupRepository groupRepository;
     @Mock private GroupMemberRepository groupMemberRepository;
     @Mock private UserRepository userRepository;
+    @Mock private ActivityLogService activityLogService;
 
     @InjectMocks
     private ExpenseService expenseService;

@@ -1,6 +1,8 @@
 package com.splitease.settlement;
 
 import com.splitease.common.exception.ApiException;
+import com.splitease.activity.ActivityLogService;
+import com.splitease.activity.ActivityType;
 import com.splitease.common.dto.PageEnvelope;
 import com.splitease.common.dto.Pagination;
 import com.splitease.common.idempotency.IdempotencyResult;
@@ -45,6 +47,7 @@ public class SettlementService {
     private final UserRepository userRepository;
     private final DebtSimplificationService debtSimplificationService;
     private final IdempotencyService idempotencyService;
+    private final ActivityLogService activityLogService;
 
     @Transactional
     public SettlementResponse createSettlement(Long groupId, Long currentUserId,
@@ -126,7 +129,10 @@ public class SettlementService {
                     .notes(request.getNotes())
                     .settledAt(Instant.now())
                     .build();
-            return toResponse(settlementRepository.save(settlement));
+            Settlement saved = settlementRepository.save(settlement);
+            activityLogService.record(groupId, currentUserId, ActivityType.SETTLEMENT_CREATED,
+                    "SETTLEMENT", saved.getId(), "Settlement recorded");
+            return toResponse(saved);
         };
         if (idempotencyKey == null) {
             return new IdempotencyResult<>(200, action.get());

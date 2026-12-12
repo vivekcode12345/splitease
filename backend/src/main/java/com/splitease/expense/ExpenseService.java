@@ -1,6 +1,8 @@
 package com.splitease.expense;
 
 import com.splitease.common.exception.ApiException;
+import com.splitease.activity.ActivityLogService;
+import com.splitease.activity.ActivityType;
 import com.splitease.common.dto.PageEnvelope;
 import com.splitease.common.dto.Pagination;
 import com.splitease.common.idempotency.IdempotencyResult;
@@ -44,6 +46,7 @@ public class ExpenseService {
     private final GroupMemberRepository groupMemberRepository;
     private final UserRepository userRepository;
     private final IdempotencyService idempotencyService;
+    private final ActivityLogService activityLogService;
 
     @Transactional
     public ExpenseResponse createExpense(Long groupId, Long currentUserId, CreateExpenseRequest request) {
@@ -89,7 +92,10 @@ public class ExpenseService {
                     .build();
 
             splits.forEach(split -> split.setExpense(expense));
-            return toResponse(expenseRepository.save(expense));
+            Expense saved = expenseRepository.save(expense);
+            activityLogService.record(groupId, currentUserId, ActivityType.EXPENSE_CREATED,
+                    "EXPENSE", saved.getId(), "Expense created");
+            return toResponse(saved);
         };
         if (idempotencyKey == null) {
             return new IdempotencyResult<>(200, action.get());
@@ -140,6 +146,8 @@ public class ExpenseService {
         replaceSplits(expense, updatedSplits);
 
         Expense saved = expenseRepository.saveAndFlush(expense);
+        activityLogService.record(groupId, currentUserId, ActivityType.EXPENSE_EDITED,
+                "EXPENSE", saved.getId(), "Expense updated");
         return toResponse(saved);
     }
 
@@ -179,6 +187,8 @@ public class ExpenseService {
         }
 
         expenseRepository.delete(expense);
+        activityLogService.record(groupId, currentUserId, ActivityType.EXPENSE_DELETED,
+                "EXPENSE", expenseId, "Expense deleted");
     }
 
     /* ------------------------- Split computation ------------------------- */

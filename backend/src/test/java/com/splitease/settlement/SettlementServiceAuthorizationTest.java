@@ -1,6 +1,7 @@
 package com.splitease.settlement;
 
 import com.splitease.common.exception.ApiException;
+import com.splitease.activity.ActivityLogService;
 import com.splitease.expense.ExpenseRepository;
 import com.splitease.expense.ExpenseSplitRepository;
 import com.splitease.group.ExpenseGroup;
@@ -45,6 +46,7 @@ class SettlementServiceAuthorizationTest {
     @Mock private GroupMemberRepository groupMemberRepository;
     @Mock private UserRepository userRepository;
     @Mock private DebtSimplificationService debtSimplificationService;
+    @Mock private ActivityLogService activityLogService;
 
     @InjectMocks
     private SettlementService settlementService;
