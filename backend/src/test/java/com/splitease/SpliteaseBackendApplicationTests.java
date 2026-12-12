@@ -2,6 +2,7 @@ package com.splitease;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -18,6 +19,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -320,6 +322,97 @@ class SpliteaseBackendApplicationTests {
         }
     }
 
+    @RepeatedTest(5)
+    void concurrentSettlementsCannotOverpay() throws Exception {
+        TestUser alice = register("Settlement Payer", uniqueEmail(), "password-alice");
+        TestUser bob = register("Settlement Payee", uniqueEmail(), "password-bob");
+        MvcResult groupResult = mockMvc.perform(apiPost("/v1/groups")
+                        .header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("name", "Concurrent settlement group"))))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode group = objectMapper.readTree(groupResult.getResponse().getContentAsString());
+        long groupId = group.get("id").asLong();
+
+        mockMvc.perform(apiPost("/v1/groups/join")
+                        .header("Authorization", bearer(bob.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("inviteCode", group.get("inviteCode").asText()))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(apiPost("/v1/groups/" + groupId + "/expenses")
+                        .header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of(
+                                "description", "Debt for concurrent settlements",
+                                "totalAmount", new BigDecimal("100.00"),
+                                "splitType", "EXACT",
+                                "category", "Shared",
+                                "paidBy", bob.id(),
+                                "splits", List.of(Map.of(
+                                        "userId", alice.id(),
+                                        "owedAmount", new BigDecimal("100.00")))))))
+                .andExpect(status().isOk());
+
+        String requestBody = json(Map.of(
+                "payerId", alice.id(),
+                "payeeId", bob.id(),
+                "amount", new BigDecimal("30.00")));
+        ExecutorService executor = Executors.newFixedThreadPool(10);
+        CountDownLatch ready = new CountDownLatch(10);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            List<Future<MvcResult>> attempts = new ArrayList<>();
+            for (int attempt = 0; attempt < 10; attempt++) {
+                attempts.add(executor.submit(() -> performConcurrentSettlement(
+                        ready, start, groupId, alice.token(), requestBody)));
+            }
+
+            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            List<MvcResult> results = new ArrayList<>();
+            for (Future<MvcResult> attempt : attempts) {
+                results.add(attempt.get(30, TimeUnit.SECONDS));
+            }
+
+            assertThat(results.stream().filter(result -> result.getResponse().getStatus() == 200))
+                    .hasSize(3);
+            List<JsonNode> failures = results.stream()
+                    .filter(result -> result.getResponse().getStatus() != 200)
+                    .map(result -> {
+                        try {
+                            return objectMapper.readTree(result.getResponse().getContentAsString());
+                        } catch (Exception exception) {
+                            throw new IllegalStateException("Could not read settlement failure response", exception);
+                        }
+                    })
+                    .toList();
+            assertThat(failures).hasSize(7);
+            assertThat(failures).allSatisfy(failure ->
+                    assertThat(failure.get("code").asText())
+                            .isIn("OVERPAYMENT", "NOTHING_OWED"));
+
+            MvcResult settlementsResult = mockMvc.perform(
+                            apiGet("/v1/groups/" + groupId + "/settlements", alice.token()))
+                    .andExpect(status().isOk())
+                    .andReturn();
+            JsonNode settlements = objectMapper.readTree(settlementsResult.getResponse().getContentAsString());
+            BigDecimal settledTotal = BigDecimal.ZERO;
+            for (JsonNode settlement : settlements) {
+                settledTotal = settledTotal.add(settlement.get("amount").decimalValue());
+            }
+            assertThat(settlements).hasSize(3);
+            assertThat(settledTotal).isEqualByComparingTo("90.00");
+            assertThat(settledTotal).isLessThanOrEqualTo(new BigDecimal("100.00"));
+            assertBalance(groupId, alice.token(), alice.id(), "-10.00");
+            assertBalance(groupId, alice.token(), bob.id(), "10.00");
+        } finally {
+            executor.shutdownNow();
+            assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
     @Test
     void nonMemberCannotReadOrWriteAnotherGroupsExpenses() throws Exception {
         TestUser alice = register("Alice", uniqueEmail(), "password-alice");
@@ -458,6 +551,23 @@ class SpliteaseBackendApplicationTests {
             throw new IllegalStateException("Timed out waiting to start concurrent expense edit");
         }
         return mockMvc.perform(apiPut("/v1/groups/" + groupId + "/expenses/" + expenseId)
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andReturn();
+    }
+
+    private MvcResult performConcurrentSettlement(
+            CountDownLatch ready,
+            CountDownLatch start,
+            long groupId,
+            String token,
+            String requestBody) throws Exception {
+        ready.countDown();
+        if (!start.await(10, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("Timed out waiting to start concurrent settlement");
+        }
+        return mockMvc.perform(apiPost("/v1/groups/" + groupId + "/settlements")
                         .header("Authorization", bearer(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(requestBody))

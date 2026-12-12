@@ -48,7 +48,7 @@ public class SettlementService {
             throw ApiException.badRequest("INVALID_SETTLEMENT_AMOUNT", "Settlement amount must be greater than zero");
         }
 
-        ExpenseGroup group = groupRepository.findById(groupId)
+        ExpenseGroup group = groupRepository.findByIdForUpdate(groupId)
                 .orElseThrow(() -> ApiException.notFound("GROUP_NOT_FOUND", "Group not found"));
 
         GroupMember actor = groupMemberRepository.findByGroupIdAndUserId(groupId, currentUserId)

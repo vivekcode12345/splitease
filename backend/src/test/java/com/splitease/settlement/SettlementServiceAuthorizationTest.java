@@ -50,7 +50,7 @@ class SettlementServiceAuthorizationTest {
     private SettlementService settlementService;
 
     private void arrangeMembership(Long actorId, GroupRole actorRole) {
-        when(groupRepository.findById(GROUP_ID))
+        when(groupRepository.findByIdForUpdate(GROUP_ID))
                 .thenReturn(Optional.of(ExpenseGroup.builder().id(GROUP_ID).name("Test").build()));
         when(groupMemberRepository.findByGroupIdAndUserId(GROUP_ID, actorId))
                 .thenReturn(Optional.of(GroupMember.builder()

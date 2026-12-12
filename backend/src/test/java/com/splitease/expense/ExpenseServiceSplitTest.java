@@ -51,10 +51,13 @@ class ExpenseServiceSplitTest {
     private static final Long U2 = 102L;
     private static final Long U3 = 103L;
 
-    private void mockGroupAndMembers() {
+    private void mockGroup() {
         ExpenseGroup group = ExpenseGroup.builder().id(GROUP_ID).name("Test Group").build();
-        when(groupRepository.findById(GROUP_ID)).thenReturn(Optional.of(group));
+        when(groupRepository.findByIdForUpdate(GROUP_ID)).thenReturn(Optional.of(group));
+    }
 
+    private void mockGroupAndMembers() {
+        mockGroup();
         when(groupMemberRepository.existsByGroupIdAndUserId(GROUP_ID, U1)).thenReturn(true);
         when(groupMemberRepository.existsByGroupIdAndUserId(GROUP_ID, U2)).thenReturn(true);
         when(groupMemberRepository.existsByGroupIdAndUserId(GROUP_ID, U3)).thenReturn(true);
@@ -128,6 +131,7 @@ class ExpenseServiceSplitTest {
     }
 
     private void mockExpenseForEdit(Expense expense) {
+        mockGroup();
         when(expenseRepository.findByIdAndGroupId(expense.getId(), GROUP_ID))
                 .thenReturn(Optional.of(expense));
     }
@@ -389,6 +393,7 @@ class ExpenseServiceSplitTest {
     @Test
     @DisplayName("Only the actual creator, not merely the payer, can delete as a member")
     void payerWhoDidNotCreateExpenseCannotDelete() {
+        mockGroup();
         Expense expense = Expense.builder()
                 .id(99L)
                 .paidBy(User.builder().id(U1).name("Alice").build())
@@ -409,6 +414,7 @@ class ExpenseServiceSplitTest {
     @Test
     @DisplayName("Expense creator can delete even when someone else paid")
     void creatorCanDeleteExpenseTheyDidNotPay() {
+        mockGroup();
         Expense expense = Expense.builder()
                 .id(99L)
                 .paidBy(User.builder().id(U1).name("Alice").build())
@@ -426,6 +432,7 @@ class ExpenseServiceSplitTest {
     @Test
     @DisplayName("Group admin can delete an expense created by another member")
     void adminCanDeleteAnotherMembersExpense() {
+        mockGroup();
         Expense expense = Expense.builder()
                 .id(99L)
                 .paidBy(User.builder().id(U1).name("Alice").build())

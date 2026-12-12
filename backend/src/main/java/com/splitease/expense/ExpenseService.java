@@ -41,7 +41,7 @@ public class ExpenseService {
     public ExpenseResponse createExpense(Long groupId, Long currentUserId, CreateExpenseRequest request) {
         validateExpenseRequest(request);
 
-        ExpenseGroup group = groupRepository.findById(groupId)
+        ExpenseGroup group = groupRepository.findByIdForUpdate(groupId)
                 .orElseThrow(() -> ApiException.notFound("GROUP_NOT_FOUND", "Group not found"));
 
         if (!groupMemberRepository.existsByGroupIdAndUserId(groupId, currentUserId)) {
@@ -77,6 +77,8 @@ public class ExpenseService {
             UpdateExpenseRequest request) {
         validateUpdateRequest(request);
 
+        groupRepository.findByIdForUpdate(groupId)
+                .orElseThrow(() -> ApiException.notFound("GROUP_NOT_FOUND", "Group not found"));
         Expense expense = expenseRepository.findByIdAndGroupId(expenseId, groupId)
                 .orElseThrow(() -> ApiException.notFound("EXPENSE_NOT_FOUND", "Expense not found"));
 
@@ -117,6 +119,8 @@ public class ExpenseService {
 
     @Transactional
     public void deleteExpense(Long groupId, Long expenseId, Long currentUserId) {
+        groupRepository.findByIdForUpdate(groupId)
+                .orElseThrow(() -> ApiException.notFound("GROUP_NOT_FOUND", "Group not found"));
         Expense expense = expenseRepository.findByIdAndGroupId(expenseId, groupId)
                 .orElseThrow(() -> ApiException.notFound("EXPENSE_NOT_FOUND", "Expense not found"));
 
