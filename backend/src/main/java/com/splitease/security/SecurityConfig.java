@@ -20,6 +20,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.header.HeaderWriter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -54,11 +56,28 @@ public class SecurityConfig {
     @Value("${app.cors.max-age}")
     private long maxAge;
 
+    @Value("${app.security.cookie-secure:true}")
+    private boolean cookieSecure;
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
                 .csrf(csrf -> csrf.disable())
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+                .headers(headers -> headers
+                        .frameOptions(frameOptions -> frameOptions.deny())
+                        .contentTypeOptions(contentTypeOptions -> {
+                        })
+                        .referrerPolicy(referrer -> referrer
+                                .policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER))
+                        .httpStrictTransportSecurity(hsts -> {
+                            if (cookieSecure) {
+                                hsts.includeSubDomains(true).maxAgeInSeconds(31_536_000);
+                            } else {
+                                hsts.disable();
+                            }
+                        })
+                        .addHeaderWriter(apiHeaderWriter()))
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(exception -> exception
@@ -79,6 +98,19 @@ public class SecurityConfig {
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
+    }
+
+    private HeaderWriter apiHeaderWriter() {
+        return (request, response) -> {
+            String uri = request.getRequestURI();
+            boolean swaggerPath = uri.contains("/v3/api-docs") || uri.contains("/swagger-ui");
+            if (!(docsEnabled && swaggerPath)) {
+                response.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+            }
+            if (uri.contains("/auth/")) {
+                response.setHeader("Cache-Control", "no-store");
+            }
+        };
     }
 
     @Bean
