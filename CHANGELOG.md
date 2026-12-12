@@ -4,6 +4,10 @@ All notable changes to SplitEase are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** Expense and settlement list endpoints now return a paginated `{content, page, size, totalElements, totalPages}` envelope instead of a bare array. Expense filters and pagination defaults are documented in the API.
+
 ### Added
 
 - Optimistic-locking expense edits for the creator or a group admin, including updater metadata.

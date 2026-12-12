@@ -1,6 +1,8 @@
 package com.splitease.expense;
 
 import com.splitease.common.exception.ApiException;
+import com.splitease.common.dto.PageEnvelope;
+import com.splitease.common.dto.Pagination;
 import com.splitease.common.idempotency.IdempotencyResult;
 import com.splitease.common.idempotency.IdempotencyService;
 import com.splitease.expense.dto.CreateExpenseRequest;
@@ -26,6 +28,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -138,12 +143,22 @@ public class ExpenseService {
         return toResponse(saved);
     }
 
-    public List<ExpenseResponse> getExpenses(Long groupId, Long currentUserId) {
+    public PageEnvelope<ExpenseResponse> getExpenses(
+            Long groupId,
+            Long currentUserId,
+            ExpenseFilters filters,
+            Pagination pagination) {
         if (!groupMemberRepository.existsByGroupIdAndUserId(groupId, currentUserId)) {
             throw ApiException.forbidden("NOT_MEMBER", "You are not a member of this group");
         }
-        List<Expense> expenses = expenseRepository.findWithSplitsByGroupId(groupId);
-        return expenses.stream().map(this::toResponse).toList();
+        var page = expenseRepository.searchIds(groupId, filters, pagination.pageable());
+        Map<Long, Expense> expensesById = expenseRepository.findPageWithDetails(page.getContent()).stream()
+                .collect(Collectors.toMap(Expense::getId, Function.identity()));
+        List<ExpenseResponse> content = page.getContent().stream()
+                .map(expensesById::get)
+                .map(this::toResponse)
+                .toList();
+        return PageEnvelope.of(content, page.getNumber(), page.getSize(), page.getTotalElements());
     }
 
     @Transactional

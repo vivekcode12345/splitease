@@ -10,6 +10,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
+import jakarta.persistence.EntityManagerFactory;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -21,6 +24,8 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -57,6 +62,7 @@ class SpliteaseBackendApplicationTests {
     @Autowired private ObjectMapper objectMapper;
     @Autowired private ExpenseRepository expenseRepository;
     @Autowired private IdempotencyRepository idempotencyRepository;
+    @Autowired private EntityManagerFactory entityManagerFactory;
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry registry) {
@@ -238,7 +244,8 @@ class SpliteaseBackendApplicationTests {
         MvcResult listResult = mockMvc.perform(apiGet("/v1/groups/" + groupId + "/expenses", alice.token()))
                 .andExpect(status().isOk())
                 .andReturn();
-        JsonNode loadedExpense = objectMapper.readTree(listResult.getResponse().getContentAsString()).get(0);
+        JsonNode loadedExpense = objectMapper.readTree(listResult.getResponse().getContentAsString())
+                .get("content").get(0);
         long expenseId = loadedExpense.get("id").asLong();
         long version = loadedExpense.get("version").asLong();
 
@@ -401,7 +408,8 @@ class SpliteaseBackendApplicationTests {
                             apiGet("/v1/groups/" + groupId + "/settlements", alice.token()))
                     .andExpect(status().isOk())
                     .andReturn();
-            JsonNode settlements = objectMapper.readTree(settlementsResult.getResponse().getContentAsString());
+            JsonNode settlements = objectMapper.readTree(settlementsResult.getResponse().getContentAsString())
+                    .get("content");
             BigDecimal settledTotal = BigDecimal.ZERO;
             for (JsonNode settlement : settlements) {
                 settledTotal = settledTotal.add(settlement.get("amount").decimalValue());
@@ -415,6 +423,125 @@ class SpliteaseBackendApplicationTests {
             executor.shutdownNow();
             assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
         }
+    }
+
+    @Test
+    void expensePaginationSupportsFiltersSortingAndValidation() throws Exception {
+        TestUser alice = register("Page User", uniqueEmail(), "password-alice");
+        long groupId = createGroup(alice, "Pagination group");
+        createExpenseForPagination(groupId, alice, "Coffee Shop", "Food", "10.00");
+        createExpenseForPagination(groupId, alice, "Coffee beans", "Food", "20.00");
+        createExpenseForPagination(groupId, alice, "Home rental", "Home", "30.00");
+        createExpenseForPagination(groupId, alice, "Movie ticket", "Entertainment", "40.00");
+        String base = "/v1/groups/" + groupId + "/expenses";
+
+        assertPageCount(base + "?q=COFFEE", alice.token(), 2);
+        assertPageCount(base + "?category=food", alice.token(), 2);
+        assertPageCount(base + "?paidBy=" + alice.id(), alice.token(), 4);
+        String today = LocalDate.now(ZoneOffset.UTC).toString();
+        assertPageCount(base + "?from=" + today, alice.token(), 4);
+        assertPageCount(base + "?to=" + today, alice.token(), 4);
+        assertPageCount(base + "?minAmount=20", alice.token(), 3);
+        assertPageCount(base + "?maxAmount=30", alice.token(), 3);
+        assertPageCount(base + "?minAmount=20&maxAmount=30", alice.token(), 2);
+        assertPageCount(base + "?q=coffee&category=Food&minAmount=20", alice.token(), 1);
+        assertPageCount(base + "?q=%27%20OR%201%3D1%20--", alice.token(), 0);
+
+        MvcResult sortedResult = mockMvc.perform(apiGet(base + "?sort=totalAmount,asc", alice.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].totalAmount").value(10.0))
+                .andReturn();
+        JsonNode sorted = objectMapper.readTree(sortedResult.getResponse().getContentAsString());
+        assertThat(sorted.get("totalElements").asLong()).isEqualTo(4);
+        mockMvc.perform(apiGet(base + "?sort=description,asc", alice.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].description").value("Coffee beans"));
+
+        mockMvc.perform(apiGet(base + "?page=1&size=2", alice.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(2))
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.size").value(2))
+                .andExpect(jsonPath("$.totalElements").value(4))
+                .andExpect(jsonPath("$.totalPages").value(2));
+        mockMvc.perform(apiGet(base + "?page=2&size=2", alice.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(0))
+                .andExpect(jsonPath("$.totalPages").value(2));
+        mockMvc.perform(apiGet(base + "?size=500", alice.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.size").value(100))
+                .andExpect(jsonPath("$.content.length()").value(4));
+
+        mockMvc.perform(apiGet(base + "?page=-1", alice.token()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_QUERY_PARAM"));
+        mockMvc.perform(apiGet(base + "?size=0", alice.token()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_QUERY_PARAM"));
+        mockMvc.perform(apiGet(base + "?sort=id,desc", alice.token()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_QUERY_PARAM"));
+        mockMvc.perform(apiGet(base + "?from=not-a-date", alice.token()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_QUERY_PARAM"));
+        mockMvc.perform(apiGet(base + "?minAmount=30&maxAmount=20", alice.token()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_QUERY_PARAM"));
+    }
+
+    @Test
+    void expensePageUsesBoundedSqlStatementsForTwentyExpensesAndFiveSplits() throws Exception {
+        List<TestUser> users = new ArrayList<>();
+        users.add(register("Page Owner", uniqueEmail(), "password-owner"));
+        for (int i = 1; i < 5; i++) {
+            users.add(register("Page Member " + i, uniqueEmail(), "password-member"));
+        }
+
+        MvcResult groupResult = mockMvc.perform(apiPost("/v1/groups")
+                        .header("Authorization", bearer(users.get(0).token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("name", "Query count group"))))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode group = objectMapper.readTree(groupResult.getResponse().getContentAsString());
+        long groupId = group.get("id").asLong();
+        String inviteCode = group.get("inviteCode").asText();
+        for (int i = 1; i < users.size(); i++) {
+            mockMvc.perform(apiPost("/v1/groups/join")
+                            .header("Authorization", bearer(users.get(i).token()))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("inviteCode", inviteCode))))
+                    .andExpect(status().isOk());
+        }
+
+        List<Map<String, Long>> splits = users.stream()
+                .map(user -> Map.of("userId", user.id()))
+                .toList();
+        for (int i = 0; i < 20; i++) {
+            mockMvc.perform(apiPost("/v1/groups/" + groupId + "/expenses")
+                            .header("Authorization", bearer(users.get(0).token()))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of(
+                                    "description", "Paged expense " + i,
+                                    "totalAmount", new BigDecimal("50.00"),
+                                    "splitType", "EQUAL",
+                                    "category", "Food",
+                                    "paidBy", users.get(0).id(),
+                                    "splits", splits))))
+                    .andExpect(status().isOk());
+        }
+
+        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        statistics.clear();
+        mockMvc.perform(apiGet("/v1/groups/" + groupId + "/expenses?page=0&size=20", users.get(0).token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(20))
+                .andExpect(jsonPath("$.content[0].splits.length()").value(5));
+        long statementCount = statistics.getPrepareStatementCount();
+        System.out.println("Expense page of 20 with 5 splits per item SQL statements: " + statementCount);
+        assertThat(statementCount).isLessThanOrEqualTo(8);
     }
 
     @Test
@@ -566,7 +693,8 @@ class SpliteaseBackendApplicationTests {
         MvcResult settlements = mockMvc.perform(apiGet(endpoint, alice.token()))
                 .andExpect(status().isOk())
                 .andReturn();
-        assertThat(objectMapper.readTree(settlements.getResponse().getContentAsString())).hasSize(1);
+        assertThat(objectMapper.readTree(settlements.getResponse().getContentAsString())
+                .get("content")).hasSize(1);
         assertThat(idempotencyRepository.countByUserIdAndEndpoint(alice.id(), endpoint)).isEqualTo(1);
     }
 
@@ -700,6 +828,31 @@ class SpliteaseBackendApplicationTests {
                 email, response.get("token").asText());
     }
 
+    private void createExpenseForPagination(
+            long groupId,
+            TestUser user,
+            String description,
+            String category,
+            String amount) throws Exception {
+        mockMvc.perform(apiPost("/v1/groups/" + groupId + "/expenses")
+                        .header("Authorization", bearer(user.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of(
+                                "description", description,
+                                "totalAmount", new BigDecimal(amount),
+                                "splitType", "EQUAL",
+                                "category", category,
+                                "paidBy", user.id(),
+                                "splits", List.of(Map.of("userId", user.id()))))))
+                .andExpect(status().isOk());
+    }
+
+    private void assertPageCount(String path, String token, long expectedCount) throws Exception {
+        mockMvc.perform(apiGet(path, token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(expectedCount));
+    }
+
     private void assertBalance(long groupId, String token, long userId, String expected) throws Exception {
         MvcResult result = mockMvc.perform(apiGet("/v1/groups/" + groupId + "/balances", token))
                 .andExpect(status().isOk())
@@ -801,7 +954,10 @@ class SpliteaseBackendApplicationTests {
     }
 
     private static MockHttpServletRequestBuilder apiGet(String path, String token) {
-        MockHttpServletRequestBuilder request = get("/api" + path).contextPath("/api").servletPath(path);
+        String servletPath = path.split("\\?", 2)[0];
+        MockHttpServletRequestBuilder request = get("/api" + path)
+                .contextPath("/api")
+                .servletPath(servletPath);
         return token == null ? request : request.header("Authorization", bearer(token));
     }
 

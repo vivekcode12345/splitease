@@ -1,6 +1,8 @@
 package com.splitease.expense;
 
 import com.splitease.common.dto.ErrorResponse;
+import com.splitease.common.dto.PageEnvelope;
+import com.splitease.common.dto.Pagination;
 import com.splitease.common.idempotency.IdempotencyResult;
 import com.splitease.common.idempotency.IdempotencyService;
 import com.splitease.expense.dto.CreateExpenseRequest;
@@ -70,14 +72,28 @@ public class ExpenseController {
     }
 
     @GetMapping
-    @Operation(summary = "List a group's expenses.", security = @SecurityRequirement(name = "bearerAuth"))
+    @Operation(summary = "List a group's expenses.",
+            description = "Returns a paginated envelope. Filters support description search, category, payer, inclusive ISO date bounds, and amount bounds.",
+            security = @SecurityRequirement(name = "bearerAuth"))
     @ApiResponse(responseCode = "default", description = "Structured error response; see ErrorResponse.code for codes.",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
-    public ResponseEntity<List<ExpenseResponse>> getExpenses(
+    public ResponseEntity<PageEnvelope<ExpenseResponse>> getExpenses(
             @PathVariable Long groupId,
+            @Parameter(description = "Zero-based page index.") @RequestParam(required = false) String page,
+            @Parameter(description = "Page size, default 20 and capped at 100.") @RequestParam(required = false) String size,
+            @Parameter(description = "Sort field and direction, e.g. createdAt,desc.") @RequestParam(required = false) String sort,
+            @Parameter(description = "Case-insensitive literal description search.") @RequestParam(required = false) String q,
+            @Parameter(description = "Exact category match, case-insensitive.") @RequestParam(required = false) String category,
+            @Parameter(description = "Payer user ID.") @RequestParam(required = false) String paidBy,
+            @Parameter(description = "Inclusive start date (YYYY-MM-DD).") @RequestParam(required = false) String from,
+            @Parameter(description = "Inclusive end date (YYYY-MM-DD).") @RequestParam(required = false) String to,
+            @Parameter(description = "Minimum total amount, inclusive.") @RequestParam(required = false) String minAmount,
+            @Parameter(description = "Maximum total amount, inclusive.") @RequestParam(required = false) String maxAmount,
             Authentication authentication) {
         Long currentUserId = ((User) authentication.getPrincipal()).getId();
-        List<ExpenseResponse> expenses = expenseService.getExpenses(groupId, currentUserId);
+        ExpenseFilters filters = ExpenseFilters.parse(q, category, paidBy, from, to, minAmount, maxAmount);
+        Pagination pagination = Pagination.expense(page, size, sort);
+        PageEnvelope<ExpenseResponse> expenses = expenseService.getExpenses(groupId, currentUserId, filters, pagination);
         return ResponseEntity.ok(expenses);
     }
 

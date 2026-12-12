@@ -1,6 +1,8 @@
 package com.splitease.settlement;
 
 import com.splitease.common.dto.ErrorResponse;
+import com.splitease.common.dto.PageEnvelope;
+import com.splitease.common.dto.Pagination;
 import com.splitease.common.idempotency.IdempotencyResult;
 import com.splitease.common.idempotency.IdempotencyService;
 import com.splitease.settlement.dto.CreateSettlementRequest;
@@ -51,14 +53,18 @@ public class SettlementController {
 
     @GetMapping
     @Operation(summary = "List settlements recorded for a group.",
+            description = "Returns a paginated envelope ordered by settlement date, newest first.",
             security = @SecurityRequirement(name = "bearerAuth"))
     @ApiResponse(responseCode = "default", description = "Structured error response; see ErrorResponse.code for codes.",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
-    public ResponseEntity<List<SettlementResponse>> getSettlements(
+    public ResponseEntity<PageEnvelope<SettlementResponse>> getSettlements(
             @PathVariable Long groupId,
+            @Parameter(description = "Zero-based page index.") @RequestParam(required = false) String page,
+            @Parameter(description = "Page size, default 20 and capped at 100.") @RequestParam(required = false) String size,
             Authentication authentication) {
         Long currentUserId = ((User) authentication.getPrincipal()).getId();
-        List<SettlementResponse> settlements = settlementService.getSettlements(groupId, currentUserId);
+        PageEnvelope<SettlementResponse> settlements = settlementService.getSettlements(
+                groupId, currentUserId, Pagination.settlements(page, size));
         return ResponseEntity.ok(settlements);
     }
 }

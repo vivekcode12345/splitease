@@ -1,6 +1,8 @@
 package com.splitease.settlement;
 
 import com.splitease.common.exception.ApiException;
+import com.splitease.common.dto.PageEnvelope;
+import com.splitease.common.dto.Pagination;
 import com.splitease.common.idempotency.IdempotencyResult;
 import com.splitease.common.idempotency.IdempotencyService;
 import com.splitease.expense.ExpenseSplitRepository;
@@ -27,6 +29,8 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.*;
 import java.util.function.Supplier;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -136,13 +140,22 @@ public class SettlementService {
                 action);
     }
 
-    public List<SettlementResponse> getSettlements(Long groupId, Long currentUserId) {
+    public PageEnvelope<SettlementResponse> getSettlements(
+            Long groupId,
+            Long currentUserId,
+            Pagination pagination) {
         if (!groupMemberRepository.existsByGroupIdAndUserId(groupId, currentUserId)) {
             throw ApiException.forbidden("NOT_MEMBER", "You are not a member of this group");
         }
-        return settlementRepository.findByGroupIdOrderBySettledAtDesc(groupId).stream()
+        var page = settlementRepository.findIdsByGroupId(groupId, pagination.pageable());
+        Map<Long, Settlement> settlementsById = settlementRepository.findPageWithUsersByIdIn(page.getContent())
+                .stream()
+                .collect(Collectors.toMap(Settlement::getId, Function.identity()));
+        List<SettlementResponse> content = page.getContent().stream()
+                .map(settlementsById::get)
                 .map(this::toResponse)
                 .toList();
+        return PageEnvelope.of(content, page.getNumber(), page.getSize(), page.getTotalElements());
     }
 
     public BalancesResponse getBalances(Long groupId, Long currentUserId) {
