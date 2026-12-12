@@ -34,6 +34,10 @@ public class ApiException extends RuntimeException {
         return new ApiException(HttpStatus.CONFLICT, code, message);
     }
 
+    public static ApiException unprocessableEntity(String code, String message) {
+        return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, code, message);
+    }
+
     public static ApiException internal(String code, String message) {
         return new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, code, message);
     }

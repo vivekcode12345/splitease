@@ -2,6 +2,8 @@ package com.splitease;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.splitease.common.idempotency.IdempotencyRepository;
+import com.splitease.expense.ExpenseRepository;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,6 +55,8 @@ class SpliteaseBackendApplicationTests {
     @Autowired private ApplicationContext applicationContext;
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
+    @Autowired private ExpenseRepository expenseRepository;
+    @Autowired private IdempotencyRepository idempotencyRepository;
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry registry) {
@@ -414,6 +418,183 @@ class SpliteaseBackendApplicationTests {
     }
 
     @Test
+    void expenseIdempotencyReplaysResponseAndRejectsChangedBody() throws Exception {
+        TestUser alice = register("Idempotent User", uniqueEmail(), "password-alice");
+        long groupId = createGroup(alice, "Idempotency group");
+        String key = UUID.randomUUID().toString();
+        String endpoint = "/v1/groups/" + groupId + "/expenses";
+        String firstBody = """
+                {"description":"Idempotent lunch","totalAmount":10.00,"splitType":"EQUAL","category":"Food","paidBy":%d,"splits":[{"userId":%d}]}
+                """.formatted(alice.id(), alice.id());
+        String normalizedEquivalentBody = """
+                {"splits":[{"userId":%d}],"paidBy":%d,"category":"Food","splitType":"EQUAL","totalAmount":10.0,"description":"Idempotent lunch"}
+                """.formatted(alice.id(), alice.id());
+
+        MvcResult first = mockMvc.perform(apiPost(endpoint)
+                        .header("Authorization", bearer(alice.token()))
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(firstBody))
+                .andExpect(status().isOk())
+                .andReturn();
+        MvcResult replay = mockMvc.perform(apiPost(endpoint)
+                        .header("Authorization", bearer(alice.token()))
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(normalizedEquivalentBody))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        assertThat(objectMapper.readTree(replay.getResponse().getContentAsString()))
+                .isEqualTo(objectMapper.readTree(first.getResponse().getContentAsString()));
+        assertThat(expenseRepository.findWithSplitsByGroupId(groupId)).hasSize(1);
+        assertThat(idempotencyRepository.countByUserIdAndEndpoint(alice.id(), endpoint)).isEqualTo(1);
+
+        mockMvc.perform(apiPost(endpoint)
+                        .header("Authorization", bearer(alice.token()))
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(firstBody.replace("Idempotent lunch", "Changed lunch")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+        assertThat(expenseRepository.findWithSplitsByGroupId(groupId)).hasSize(1);
+    }
+
+    @Test
+    void fiveParallelExpenseRequestsWithTheSameKeyCreateOneExpense() throws Exception {
+        TestUser alice = register("Parallel Idempotent User", uniqueEmail(), "password-alice");
+        long groupId = createGroup(alice, "Parallel idempotency group");
+        String endpoint = "/v1/groups/" + groupId + "/expenses";
+        String key = UUID.randomUUID().toString();
+        String body = json(Map.of(
+                "description", "One expense",
+                "totalAmount", new BigDecimal("25.00"),
+                "splitType", "EQUAL",
+                "category", "Food",
+                "paidBy", alice.id(),
+                "splits", List.of(Map.of("userId", alice.id()))));
+
+        ExecutorService executor = Executors.newFixedThreadPool(5);
+        CountDownLatch ready = new CountDownLatch(5);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            List<Future<MvcResult>> attempts = new ArrayList<>();
+            for (int attempt = 0; attempt < 5; attempt++) {
+                attempts.add(executor.submit(() -> performConcurrentExpense(
+                        ready, start, groupId, alice.token(), key, body)));
+            }
+            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            List<MvcResult> results = new ArrayList<>();
+            for (Future<MvcResult> attempt : attempts) {
+                results.add(attempt.get(30, TimeUnit.SECONDS));
+            }
+
+            assertThat(results).allSatisfy(result ->
+                    assertThat(result.getResponse().getStatus()).isEqualTo(200));
+            JsonNode expectedBody = objectMapper.readTree(results.get(0).getResponse().getContentAsString());
+            assertThat(results).allSatisfy(result -> {
+                try {
+                    assertThat(objectMapper.readTree(result.getResponse().getContentAsString()))
+                            .isEqualTo(expectedBody);
+                } catch (Exception exception) {
+                    throw new IllegalStateException("Could not read idempotent expense response", exception);
+                }
+            });
+            assertThat(expenseRepository.findWithSplitsByGroupId(groupId)).hasSize(1);
+            assertThat(idempotencyRepository.countByUserIdAndEndpoint(alice.id(), endpoint)).isEqualTo(1);
+        } finally {
+            executor.shutdownNow();
+            assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    void settlementIdempotencyReplaysWithoutApplyingSettlementTwice() throws Exception {
+        TestUser alice = register("Settlement Idempotency Payer", uniqueEmail(), "password-alice");
+        TestUser bob = register("Settlement Idempotency Payee", uniqueEmail(), "password-bob");
+        MvcResult groupResult = mockMvc.perform(apiPost("/v1/groups")
+                        .header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("name", "Idempotent settlement group"))))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode group = objectMapper.readTree(groupResult.getResponse().getContentAsString());
+        long groupId = group.get("id").asLong();
+        mockMvc.perform(apiPost("/v1/groups/join")
+                        .header("Authorization", bearer(bob.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("inviteCode", group.get("inviteCode").asText()))))
+                .andExpect(status().isOk());
+        mockMvc.perform(apiPost("/v1/groups/" + groupId + "/expenses")
+                        .header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of(
+                                "description", "Settlement debt",
+                                "totalAmount", new BigDecimal("20.00"),
+                                "splitType", "EXACT",
+                                "category", "Shared",
+                                "paidBy", bob.id(),
+                                "splits", List.of(Map.of(
+                                        "userId", alice.id(),
+                                        "owedAmount", new BigDecimal("20.00")))))))
+                .andExpect(status().isOk());
+
+        String endpoint = "/v1/groups/" + groupId + "/settlements";
+        String key = UUID.randomUUID().toString();
+        String body = json(Map.of(
+                "payerId", alice.id(),
+                "payeeId", bob.id(),
+                "amount", new BigDecimal("20.00")));
+        MvcResult first = mockMvc.perform(apiPost(endpoint)
+                        .header("Authorization", bearer(alice.token()))
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andReturn();
+        MvcResult replay = mockMvc.perform(apiPost(endpoint)
+                        .header("Authorization", bearer(alice.token()))
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        assertThat(objectMapper.readTree(replay.getResponse().getContentAsString()))
+                .isEqualTo(objectMapper.readTree(first.getResponse().getContentAsString()));
+        MvcResult settlements = mockMvc.perform(apiGet(endpoint, alice.token()))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(objectMapper.readTree(settlements.getResponse().getContentAsString())).hasSize(1);
+        assertThat(idempotencyRepository.countByUserIdAndEndpoint(alice.id(), endpoint)).isEqualTo(1);
+    }
+
+    @Test
+    void requestsWithoutIdempotencyKeyContinueToCreateNormally() throws Exception {
+        TestUser alice = register("No Key User", uniqueEmail(), "password-alice");
+        long groupId = createGroup(alice, "No key group");
+        String endpoint = "/v1/groups/" + groupId + "/expenses";
+        String body = json(Map.of(
+                "description", "Unkeyed expense",
+                "totalAmount", new BigDecimal("10.00"),
+                "splitType", "EQUAL",
+                "category", "Food",
+                "paidBy", alice.id(),
+                "splits", List.of(Map.of("userId", alice.id()))));
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mockMvc.perform(apiPost(endpoint)
+                            .header("Authorization", bearer(alice.token()))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body))
+                    .andExpect(status().isOk());
+        }
+        assertThat(expenseRepository.findWithSplitsByGroupId(groupId)).hasSize(2);
+        assertThat(idempotencyRepository.countByUserIdAndEndpoint(alice.id(), endpoint)).isZero();
+    }
+
+    @Test
     void nonMemberCannotReadOrWriteAnotherGroupsExpenses() throws Exception {
         TestUser alice = register("Alice", uniqueEmail(), "password-alice");
         TestUser bob = register("Bob", uniqueEmail(), "password-bob");
@@ -535,6 +716,16 @@ class SpliteaseBackendApplicationTests {
         assertThat(member.get("netBalance").decimalValue()).isEqualByComparingTo(expected);
     }
 
+    private long createGroup(TestUser user, String name) throws Exception {
+        MvcResult result = mockMvc.perform(apiPost("/v1/groups")
+                        .header("Authorization", bearer(user.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("name", name))))
+                .andExpect(status().isOk())
+                .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
+    }
+
     private String json(Object value) throws Exception {
         return objectMapper.writeValueAsString(value);
     }
@@ -569,6 +760,25 @@ class SpliteaseBackendApplicationTests {
         }
         return mockMvc.perform(apiPost("/v1/groups/" + groupId + "/settlements")
                         .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andReturn();
+    }
+
+    private MvcResult performConcurrentExpense(
+            CountDownLatch ready,
+            CountDownLatch start,
+            long groupId,
+            String token,
+            String idempotencyKey,
+            String requestBody) throws Exception {
+        ready.countDown();
+        if (!start.await(10, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("Timed out waiting to start concurrent expense");
+        }
+        return mockMvc.perform(apiPost("/v1/groups/" + groupId + "/expenses")
+                        .header("Authorization", bearer(token))
+                        .header("Idempotency-Key", idempotencyKey)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(requestBody))
                 .andReturn();

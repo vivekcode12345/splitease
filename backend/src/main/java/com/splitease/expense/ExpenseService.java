@@ -1,6 +1,8 @@
 package com.splitease.expense;
 
 import com.splitease.common.exception.ApiException;
+import com.splitease.common.idempotency.IdempotencyResult;
+import com.splitease.common.idempotency.IdempotencyService;
 import com.splitease.expense.dto.CreateExpenseRequest;
 import com.splitease.expense.dto.CreateExpenseSplitRequest;
 import com.splitease.expense.dto.ExpenseResponse;
@@ -36,9 +38,27 @@ public class ExpenseService {
     private final ExpenseGroupRepository groupRepository;
     private final GroupMemberRepository groupMemberRepository;
     private final UserRepository userRepository;
+    private final IdempotencyService idempotencyService;
 
     @Transactional
     public ExpenseResponse createExpense(Long groupId, Long currentUserId, CreateExpenseRequest request) {
+        return createExpenseInternal(groupId, currentUserId, request, null).body();
+    }
+
+    @Transactional
+    public IdempotencyResult<ExpenseResponse> createExpense(
+            Long groupId,
+            Long currentUserId,
+            CreateExpenseRequest request,
+            String idempotencyKey) {
+        return createExpenseInternal(groupId, currentUserId, request, idempotencyKey);
+    }
+
+    private IdempotencyResult<ExpenseResponse> createExpenseInternal(
+            Long groupId,
+            Long currentUserId,
+            CreateExpenseRequest request,
+            String idempotencyKey) {
         validateExpenseRequest(request);
 
         ExpenseGroup group = groupRepository.findByIdForUpdate(groupId)
@@ -48,25 +68,34 @@ public class ExpenseService {
             throw ApiException.forbidden("NOT_MEMBER", "You are not a member of this group");
         }
 
-        List<ExpenseSplit> splits = computeSplitsForGroup(groupId, request);
+        java.util.function.Supplier<ExpenseResponse> action = () -> {
+            List<ExpenseSplit> splits = computeSplitsForGroup(groupId, request);
+            User paidByUser = userRepository.getReferenceById(request.getPaidBy());
+            User createdByUser = userRepository.getReferenceById(currentUserId);
+            Expense expense = Expense.builder()
+                    .group(group)
+                    .paidBy(paidByUser)
+                    .createdBy(createdByUser)
+                    .description(request.getDescription())
+                    .totalAmount(request.getTotalAmount())
+                    .splitType(request.getSplitType())
+                    .category(request.getCategory())
+                    .splits(splits)
+                    .build();
 
-        User paidByUser = userRepository.getReferenceById(request.getPaidBy());
-        User createdByUser = userRepository.getReferenceById(currentUserId);
-        Expense expense = Expense.builder()
-                .group(group)
-                .paidBy(paidByUser)
-                .createdBy(createdByUser)
-                .description(request.getDescription())
-                .totalAmount(request.getTotalAmount())
-                .splitType(request.getSplitType())
-                .category(request.getCategory())
-                .splits(splits)
-                .build();
-
-        splits.forEach(s -> s.setExpense(expense));
-        Expense saved = expenseRepository.save(expense);
-
-        return toResponse(saved);
+            splits.forEach(split -> split.setExpense(expense));
+            return toResponse(expenseRepository.save(expense));
+        };
+        if (idempotencyKey == null) {
+            return new IdempotencyResult<>(200, action.get());
+        }
+        return idempotencyService.execute(
+                currentUserId,
+                idempotencyKey,
+                "/v1/groups/" + groupId + "/expenses",
+                request,
+                ExpenseResponse.class,
+                action);
     }
 
     @Transactional

@@ -1,6 +1,8 @@
 package com.splitease.settlement;
 
 import com.splitease.common.dto.ErrorResponse;
+import com.splitease.common.idempotency.IdempotencyResult;
+import com.splitease.common.idempotency.IdempotencyService;
 import com.splitease.settlement.dto.CreateSettlementRequest;
 import com.splitease.settlement.dto.SettlementResponse;
 import jakarta.validation.Valid;
@@ -34,10 +36,12 @@ public class SettlementController {
     public ResponseEntity<SettlementResponse> createSettlement(
             @PathVariable Long groupId,
             @Valid @RequestBody CreateSettlementRequest request,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             Authentication authentication) {
         Long currentUserId = ((User) authentication.getPrincipal()).getId();
-        SettlementResponse response = settlementService.createSettlement(groupId, currentUserId, request);
-        return ResponseEntity.ok(response);
+        IdempotencyResult<SettlementResponse> result = settlementService.createSettlement(
+                groupId, currentUserId, request, IdempotencyService.normalizeKey(idempotencyKey));
+        return ResponseEntity.status(result.status()).body(result.body());
     }
 
     @GetMapping

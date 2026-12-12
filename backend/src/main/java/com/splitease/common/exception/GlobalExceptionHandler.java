@@ -139,7 +139,10 @@ public class GlobalExceptionHandler {
 
         if (ex.getMessage() != null) {
             if (ex.getMessage().contains("Duplicate entry")) {
-                if (ex.getMessage().contains("email")) {
+                if (ex.getMessage().contains("uk_idempotency_user_key_endpoint")) {
+                    message = "A request with this idempotency key is still in progress";
+                    code = "IDEMPOTENCY_IN_PROGRESS";
+                } else if (ex.getMessage().contains("email")) {
                     message = "Email already registered";
                     code = "EMAIL_EXISTS";
                 } else if (ex.getMessage().contains("invite_code")) {

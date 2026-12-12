@@ -35,3 +35,18 @@ Money-changing writes in a group wait for the preceding transaction to finish.
 If a lock cannot be acquired within the configured timeout, the caller receives
 a retryable `GROUP_BUSY` response. This deliberately favors correctness and a
 small operational footprint over parallel writes inside the same group.
+
+## Idempotency decision
+
+Expense and settlement creation accept an optional UUID `Idempotency-Key`.
+The server hashes a canonicalized request body with SHA-256 and stores the key,
+hash, response status, and JSON response in MySQL in the same transaction as the
+money operation. A matching retry replays the saved response; a changed body
+returns `422 IDEMPOTENCY_KEY_REUSED`. A duplicate still racing the first insert
+may receive `409 IDEMPOTENCY_IN_PROGRESS`. Stored keys are deleted after 24
+hours.
+
+MySQL was chosen over a Redis key store because the key reservation and money
+write must commit or roll back together. The unique constraint is the final
+guard against concurrent requests; same-group requests are additionally
+serialized by the group lock.

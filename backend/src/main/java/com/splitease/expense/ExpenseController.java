@@ -1,6 +1,8 @@
 package com.splitease.expense;
 
 import com.splitease.common.dto.ErrorResponse;
+import com.splitease.common.idempotency.IdempotencyResult;
+import com.splitease.common.idempotency.IdempotencyService;
 import com.splitease.expense.dto.CreateExpenseRequest;
 import com.splitease.expense.dto.ExpenseResponse;
 import com.splitease.expense.dto.UpdateExpenseRequest;
@@ -35,10 +37,12 @@ public class ExpenseController {
     public ResponseEntity<ExpenseResponse> createExpense(
             @PathVariable Long groupId,
             @Valid @RequestBody CreateExpenseRequest request,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             Authentication authentication) {
         Long currentUserId = ((User) authentication.getPrincipal()).getId();
-        ExpenseResponse response = expenseService.createExpense(groupId, currentUserId, request);
-        return ResponseEntity.ok(response);
+        IdempotencyResult<ExpenseResponse> result = expenseService.createExpense(
+                groupId, currentUserId, request, IdempotencyService.normalizeKey(idempotencyKey));
+        return ResponseEntity.status(result.status()).body(result.body());
     }
 
     @PutMapping("/{expenseId}")

@@ -1,6 +1,8 @@
 package com.splitease.settlement;
 
 import com.splitease.common.exception.ApiException;
+import com.splitease.common.idempotency.IdempotencyResult;
+import com.splitease.common.idempotency.IdempotencyService;
 import com.splitease.expense.ExpenseSplitRepository;
 import com.splitease.expense.ExpenseRepository;
 import com.splitease.group.ExpenseGroup;
@@ -24,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.Supplier;
 
 @Service
 @RequiredArgsConstructor
@@ -37,10 +40,28 @@ public class SettlementService {
     private final GroupMemberRepository groupMemberRepository;
     private final UserRepository userRepository;
     private final DebtSimplificationService debtSimplificationService;
+    private final IdempotencyService idempotencyService;
 
     @Transactional
     public SettlementResponse createSettlement(Long groupId, Long currentUserId,
                                                CreateSettlementRequest request) {
+        return createSettlementInternal(groupId, currentUserId, request, null).body();
+    }
+
+    @Transactional
+    public IdempotencyResult<SettlementResponse> createSettlement(
+            Long groupId,
+            Long currentUserId,
+            CreateSettlementRequest request,
+            String idempotencyKey) {
+        return createSettlementInternal(groupId, currentUserId, request, idempotencyKey);
+    }
+
+    private IdempotencyResult<SettlementResponse> createSettlementInternal(
+            Long groupId,
+            Long currentUserId,
+            CreateSettlementRequest request,
+            String idempotencyKey) {
         if (request == null || request.getPayerId() == null || request.getPayeeId() == null) {
             throw ApiException.badRequest("INVALID_SETTLEMENT", "Payer and payee are required");
         }
@@ -73,37 +94,46 @@ public class SettlementService {
                     "Only the payer, payee, or a group admin can record a settlement");
         }
 
-        Map<Long, BigDecimal> balances = new HashMap<>();
-        for (MemberBalanceDto balance : getMemberBalances(groupId)) {
-            balances.put(balance.getUserId(), balance.getNetBalance());
-        }
-        BigDecimal payerBalance = balances.get(request.getPayerId());
-        BigDecimal payeeBalance = balances.get(request.getPayeeId());
-        if (payerBalance == null || payeeBalance == null
-                || payerBalance.signum() >= 0 || payeeBalance.signum() <= 0) {
-            throw ApiException.badRequest("NOTHING_OWED",
-                    "The payer must owe money and the payee must be owed money");
-        }
-        BigDecimal maxAmount = payerBalance.abs().min(payeeBalance);
-        if (request.getAmount().compareTo(maxAmount) > 0) {
-            throw ApiException.badRequest("OVERPAYMENT",
-                    "Settlement amount cannot exceed the payer's debt or the payee's credit");
-        }
+        Supplier<SettlementResponse> action = () -> {
+            Map<Long, BigDecimal> balances = new HashMap<>();
+            for (MemberBalanceDto balance : getMemberBalances(groupId)) {
+                balances.put(balance.getUserId(), balance.getNetBalance());
+            }
+            BigDecimal payerBalance = balances.get(request.getPayerId());
+            BigDecimal payeeBalance = balances.get(request.getPayeeId());
+            if (payerBalance == null || payeeBalance == null
+                    || payerBalance.signum() >= 0 || payeeBalance.signum() <= 0) {
+                throw ApiException.badRequest("NOTHING_OWED",
+                        "The payer must owe money and the payee must be owed money");
+            }
+            BigDecimal maxAmount = payerBalance.abs().min(payeeBalance);
+            if (request.getAmount().compareTo(maxAmount) > 0) {
+                throw ApiException.badRequest("OVERPAYMENT",
+                        "Settlement amount cannot exceed the payer's debt or the payee's credit");
+            }
 
-        User payer = userRepository.getReferenceById(request.getPayerId());
-        User payee = userRepository.getReferenceById(request.getPayeeId());
-
-        Settlement settlement = Settlement.builder()
-                .group(group)
-                .payer(payer)
-                .payee(payee)
-                .amount(request.getAmount())
-                .notes(request.getNotes())
-                .settledAt(Instant.now())
-                .build();
-
-        settlement = settlementRepository.save(settlement);
-        return toResponse(settlement);
+            User payer = userRepository.getReferenceById(request.getPayerId());
+            User payee = userRepository.getReferenceById(request.getPayeeId());
+            Settlement settlement = Settlement.builder()
+                    .group(group)
+                    .payer(payer)
+                    .payee(payee)
+                    .amount(request.getAmount())
+                    .notes(request.getNotes())
+                    .settledAt(Instant.now())
+                    .build();
+            return toResponse(settlementRepository.save(settlement));
+        };
+        if (idempotencyKey == null) {
+            return new IdempotencyResult<>(200, action.get());
+        }
+        return idempotencyService.execute(
+                currentUserId,
+                idempotencyKey,
+                "/v1/groups/" + groupId + "/settlements",
+                request,
+                SettlementResponse.class,
+                action);
     }
 
     public List<SettlementResponse> getSettlements(Long groupId, Long currentUserId) {
