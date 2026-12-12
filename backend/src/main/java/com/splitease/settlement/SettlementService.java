@@ -74,7 +74,7 @@ public class SettlementService {
         }
 
         Map<Long, BigDecimal> balances = new HashMap<>();
-        for (BalanceResponse balance : getBalances(groupId, currentUserId).getMembers()) {
+        for (MemberBalanceDto balance : getMemberBalances(groupId)) {
             balances.put(balance.getUserId(), balance.getNetBalance());
         }
         BigDecimal payerBalance = balances.get(request.getPayerId());
@@ -121,58 +121,7 @@ public class SettlementService {
         }
 
         List<GroupMember> members = groupMemberRepository.findByGroupId(groupId);
-        if (members.isEmpty()) {
-            return BalancesResponse.builder()
-                    .members(List.of())
-                    .categorySummary(List.of())
-                    .build();
-        }
-
-        Map<Long, BigDecimal> totalPaid = new HashMap<>();
-        for (Object[] row : expenseRepository.totalPaidByMember(groupId)) {
-            totalPaid.put(((Number) row[0]).longValue(), (BigDecimal) row[1]);
-        }
-
-        Map<Long, BigDecimal> totalOwed = new HashMap<>();
-        for (Object[] row : expenseSplitRepository.totalOwedByMember(groupId)) {
-            totalOwed.put(((Number) row[0]).longValue(), (BigDecimal) row[1]);
-        }
-
-        Map<Long, BigDecimal> settlementsPaid = new HashMap<>();
-        for (Object[] row : settlementRepository.totalPaidByMember(groupId)) {
-            settlementsPaid.put(((Number) row[0]).longValue(), (BigDecimal) row[1]);
-        }
-
-        Map<Long, BigDecimal> settlementsReceived = new HashMap<>();
-        for (Object[] row : settlementRepository.totalReceivedByMember(groupId)) {
-            settlementsReceived.put(((Number) row[0]).longValue(), (BigDecimal) row[1]);
-        }
-
-        BigDecimal ZERO = BigDecimal.ZERO;
-
-        List<BalanceResponse> balanceResponses = members.stream()
-                .map(member -> {
-                    Long uid = member.getUserId();
-                    User user = userRepository.getReferenceById(uid);
-
-                    BigDecimal paid = totalPaid.getOrDefault(uid, ZERO);
-                    BigDecimal owed = totalOwed.getOrDefault(uid, ZERO);
-                    BigDecimal settledPaid = settlementsPaid.getOrDefault(uid, ZERO);
-                    BigDecimal settledReceived = settlementsReceived.getOrDefault(uid, ZERO);
-
-                    BigDecimal netBalance = paid.add(settledPaid)
-                            .subtract(owed.add(settledReceived));
-
-                    return BalanceResponse.builder()
-                            .userId(uid)
-                            .name(user.getName())
-                            .totalPaid(paid)
-                            .totalOwed(owed)
-                            .netBalance(netBalance)
-                            .build();
-                })
-                .sorted((a, b) -> b.getNetBalance().compareTo(a.getNetBalance()))
-                .toList();
+        List<BalanceResponse> balanceResponses = calculateMemberBalances(groupId, members);
 
         List<CategorySummaryResponse> categorySummary = expenseRepository.categorySummary(groupId).stream()
                 .map(row -> CategorySummaryResponse.builder()
@@ -194,52 +143,62 @@ public class SettlementService {
      */
     public List<MemberBalanceDto> getMemberBalances(Long groupId) {
         List<GroupMember> members = groupMemberRepository.findByGroupId(groupId);
+        return calculateMemberBalances(groupId, members).stream()
+                .map(balance -> MemberBalanceDto.builder()
+                        .userId(balance.getUserId())
+                        .name(balance.getName())
+                        .netBalance(balance.getNetBalance())
+                        .build())
+                .toList();
+    }
+
+    private List<BalanceResponse> calculateMemberBalances(Long groupId, List<GroupMember> members) {
         if (members.isEmpty()) {
             return List.of();
         }
 
-        Map<Long, BigDecimal> totalPaid = new HashMap<>();
-        for (Object[] row : expenseRepository.totalPaidByMember(groupId)) {
-            totalPaid.put(((Number) row[0]).longValue(), (BigDecimal) row[1]);
+        List<Long> memberIds = members.stream().map(GroupMember::getUserId).toList();
+        Map<Long, User> usersById = new HashMap<>();
+        userRepository.findAllById(memberIds)
+                .forEach(user -> usersById.put(user.getId(), user));
+
+        Map<Long, BigDecimal> totalPaid = totalsByMember(expenseRepository.totalPaidByMember(groupId));
+        Map<Long, BigDecimal> totalOwed = totalsByMember(expenseSplitRepository.totalOwedByMember(groupId));
+        Map<Long, BigDecimal> settlementsPaid = totalsByMember(settlementRepository.totalPaidByMember(groupId));
+        Map<Long, BigDecimal> settlementsReceived = totalsByMember(settlementRepository.totalReceivedByMember(groupId));
+
+        return members.stream()
+                .map(member -> {
+                    Long userId = member.getUserId();
+                    User user = usersById.get(userId);
+                    if (user == null) {
+                        throw new IllegalStateException("Missing user for group member " + userId);
+                    }
+
+                    BigDecimal paid = totalPaid.getOrDefault(userId, BigDecimal.ZERO);
+                    BigDecimal owed = totalOwed.getOrDefault(userId, BigDecimal.ZERO);
+                    BigDecimal settledPaid = settlementsPaid.getOrDefault(userId, BigDecimal.ZERO);
+                    BigDecimal settledReceived = settlementsReceived.getOrDefault(userId, BigDecimal.ZERO);
+                    BigDecimal netBalance = paid.add(settledPaid).subtract(owed.add(settledReceived));
+
+                    return BalanceResponse.builder()
+                            .userId(userId)
+                            .name(user.getName())
+                            .totalPaid(paid)
+                            .totalOwed(owed)
+                            .netBalance(netBalance)
+                            .build();
+                })
+                .sorted((a, b) -> b.getNetBalance().compareTo(a.getNetBalance()))
+                .toList();
+    }
+
+    private Map<Long, BigDecimal> totalsByMember(List<Object[]> rows) {
+        Map<Long, BigDecimal> totals = new HashMap<>();
+        for (Object[] row : rows) {
+            totals.put(((Number) row[0]).longValue(), (BigDecimal) row[1]);
         }
-
-        Map<Long, BigDecimal> totalOwed = new HashMap<>();
-        for (Object[] row : expenseSplitRepository.totalOwedByMember(groupId)) {
-            totalOwed.put(((Number) row[0]).longValue(), (BigDecimal) row[1]);
-        }
-
-        Map<Long, BigDecimal> settlementsPaid = new HashMap<>();
-        for (Object[] row : settlementRepository.totalPaidByMember(groupId)) {
-            settlementsPaid.put(((Number) row[0]).longValue(), (BigDecimal) row[1]);
-        }
-
-        Map<Long, BigDecimal> settlementsReceived = new HashMap<>();
-        for (Object[] row : settlementRepository.totalReceivedByMember(groupId)) {
-            settlementsReceived.put(((Number) row[0]).longValue(), (BigDecimal) row[1]);
-        }
-
-        BigDecimal ZERO = BigDecimal.ZERO;
-
-        List<MemberBalanceDto> dtos = new ArrayList<>();
-        for (GroupMember member : members) {
-            Long uid = member.getUserId();
-            User user = userRepository.getReferenceById(uid);
-
-            BigDecimal paid = totalPaid.getOrDefault(uid, ZERO);
-            BigDecimal owed = totalOwed.getOrDefault(uid, ZERO);
-            BigDecimal settledPaid = settlementsPaid.getOrDefault(uid, ZERO);
-            BigDecimal settledReceived = settlementsReceived.getOrDefault(uid, ZERO);
-
-            BigDecimal netBalance = paid.add(settledPaid)
-                    .subtract(owed.add(settledReceived));
-
-            dtos.add(MemberBalanceDto.builder()
-                    .userId(uid)
-                    .name(user.getName())
-                    .netBalance(netBalance)
-                    .build());
-        }
-        return dtos;
+        return totals;
     }
 
     /**

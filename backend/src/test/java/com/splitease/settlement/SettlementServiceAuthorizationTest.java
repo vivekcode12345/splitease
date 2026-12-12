@@ -59,8 +59,7 @@ class SettlementServiceAuthorizationTest {
         when(groupMemberRepository.existsByGroupIdAndUserId(GROUP_ID, PAYEE_ID)).thenReturn(true);
     }
 
-    private void arrangeBalances(Long actorId, BigDecimal payerBalance, BigDecimal payeeBalance) {
-        when(groupMemberRepository.existsByGroupIdAndUserId(GROUP_ID, actorId)).thenReturn(true);
+    private void arrangeBalances(BigDecimal payerBalance, BigDecimal payeeBalance) {
         when(groupMemberRepository.findByGroupId(GROUP_ID)).thenReturn(List.of(
                 GroupMember.builder().groupId(GROUP_ID).userId(PAYER_ID).role(GroupRole.MEMBER).build(),
                 GroupMember.builder().groupId(GROUP_ID).userId(PAYEE_ID).role(GroupRole.MEMBER).build()));
@@ -72,8 +71,11 @@ class SettlementServiceAuthorizationTest {
         when(expenseSplitRepository.totalOwedByMember(GROUP_ID)).thenReturn(owedRows);
         when(settlementRepository.totalPaidByMember(GROUP_ID)).thenReturn(List.of());
         when(settlementRepository.totalReceivedByMember(GROUP_ID)).thenReturn(List.of());
-        when(expenseRepository.categorySummary(GROUP_ID)).thenReturn(List.of());
+        when(userRepository.findAllById(List.of(PAYER_ID, PAYEE_ID)))
+                .thenReturn(List.of(user(PAYER_ID, "Payer"), user(PAYEE_ID, "Payee")));
+    }
 
+    private void arrangeSettlementUsers() {
         when(userRepository.getReferenceById(PAYER_ID)).thenReturn(user(PAYER_ID, "Payer"));
         when(userRepository.getReferenceById(PAYEE_ID)).thenReturn(user(PAYEE_ID, "Payee"));
     }
@@ -115,7 +117,8 @@ class SettlementServiceAuthorizationTest {
     @Test
     void payerCanRecordSettlementUpToTheSmallerCurrentBalance() {
         arrangeMembership(PAYER_ID, GroupRole.MEMBER);
-        arrangeBalances(PAYER_ID, new BigDecimal("-50.00"), new BigDecimal("40.00"));
+        arrangeBalances(new BigDecimal("-50.00"), new BigDecimal("40.00"));
+        arrangeSettlementUsers();
         arrangeSettlementSave();
 
         SettlementResponse response = settlementService.createSettlement(
@@ -128,7 +131,8 @@ class SettlementServiceAuthorizationTest {
     @Test
     void payeeCanRecordSettlement() {
         arrangeMembership(PAYEE_ID, GroupRole.MEMBER);
-        arrangeBalances(PAYEE_ID, new BigDecimal("-50.00"), new BigDecimal("40.00"));
+        arrangeBalances(new BigDecimal("-50.00"), new BigDecimal("40.00"));
+        arrangeSettlementUsers();
         arrangeSettlementSave();
 
         SettlementResponse response = settlementService.createSettlement(
@@ -141,7 +145,8 @@ class SettlementServiceAuthorizationTest {
     @Test
     void adminCanRecordSettlementForOtherMembers() {
         arrangeMembership(ADMIN_ID, GroupRole.ADMIN);
-        arrangeBalances(ADMIN_ID, new BigDecimal("-50.00"), new BigDecimal("40.00"));
+        arrangeBalances(new BigDecimal("-50.00"), new BigDecimal("40.00"));
+        arrangeSettlementUsers();
         arrangeSettlementSave();
 
         settlementService.createSettlement(GROUP_ID, ADMIN_ID, request("20.00"));
@@ -161,7 +166,7 @@ class SettlementServiceAuthorizationTest {
     @Test
     void settlementIsRejectedWhenPayerDoesNotOwe() {
         arrangeMembership(PAYER_ID, GroupRole.MEMBER);
-        arrangeBalances(PAYER_ID, BigDecimal.ZERO, new BigDecimal("40.00"));
+        arrangeBalances(BigDecimal.ZERO, new BigDecimal("40.00"));
 
         assertApiError(() -> settlementService.createSettlement(
                 GROUP_ID, PAYER_ID, request("10.00")), 400, "NOTHING_OWED");
@@ -171,7 +176,7 @@ class SettlementServiceAuthorizationTest {
     @Test
     void settlementIsRejectedWhenPayeeIsNotOwed() {
         arrangeMembership(PAYER_ID, GroupRole.MEMBER);
-        arrangeBalances(PAYER_ID, new BigDecimal("-50.00"), BigDecimal.ZERO);
+        arrangeBalances(new BigDecimal("-50.00"), BigDecimal.ZERO);
 
         assertApiError(() -> settlementService.createSettlement(
                 GROUP_ID, PAYER_ID, request("10.00")), 400, "NOTHING_OWED");
@@ -181,7 +186,7 @@ class SettlementServiceAuthorizationTest {
     @Test
     void settlementCannotExceedEitherCurrentBalance() {
         arrangeMembership(PAYER_ID, GroupRole.MEMBER);
-        arrangeBalances(PAYER_ID, new BigDecimal("-50.00"), new BigDecimal("40.00"));
+        arrangeBalances(new BigDecimal("-50.00"), new BigDecimal("40.00"));
 
         assertApiError(() -> settlementService.createSettlement(
                 GROUP_ID, PAYER_ID, request("40.01")), 400, "OVERPAYMENT");
