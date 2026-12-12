@@ -221,6 +221,14 @@ class SpliteaseBackendApplicationTests {
                 .andExpect(jsonPath("$.code").value("NOT_MEMBER"));
     }
 
+    @Test
+    void apiDocsAreProtectedWhenDocsAreDisabled() throws Exception {
+        mockMvc.perform(apiGet("/v3/api-docs", null))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(apiGet("/swagger-ui.html", null))
+                .andExpect(status().isUnauthorized());
+    }
+
     private TestUser register(String name, String email, String password) throws Exception {
         MvcResult result = mockMvc.perform(apiPost("/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)

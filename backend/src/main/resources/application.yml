@@ -41,6 +41,14 @@ server:
   servlet:
     context-path: /api
 
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+    enabled: ${app.docs.enabled:false}
+  swagger-ui:
+    path: /swagger-ui.html
+    enabled: ${app.docs.enabled:false}
+
 logging:
   level:
     com.splitease: INFO
@@ -49,6 +57,8 @@ logging:
     console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
 
 app:
+  docs:
+    enabled: false
   jwt:
     secret: ${JWT_SECRET}
     expiration: 86400000 # 24 hours in milliseconds

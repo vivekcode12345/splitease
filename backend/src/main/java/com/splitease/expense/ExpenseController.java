@@ -1,9 +1,16 @@
 package com.splitease.expense;
 
+import com.splitease.common.dto.ErrorResponse;
 import com.splitease.expense.dto.CreateExpenseRequest;
 import com.splitease.expense.dto.ExpenseResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -14,11 +21,16 @@ import java.util.List;
 @RestController
 @RequestMapping("/v1/groups/{groupId}/expenses")
 @RequiredArgsConstructor
+@Tag(name = "Expenses", description = "Create, list, and delete group expenses.")
 public class ExpenseController {
 
     private final ExpenseService expenseService;
 
     @PostMapping
+    @Operation(summary = "Create an expense and its participant splits.",
+            security = @SecurityRequirement(name = "bearerAuth"))
+    @ApiResponse(responseCode = "default", description = "Structured error response; see ErrorResponse.code for codes.",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<ExpenseResponse> createExpense(
             @PathVariable Long groupId,
             @Valid @RequestBody CreateExpenseRequest request,
@@ -29,6 +41,9 @@ public class ExpenseController {
     }
 
     @GetMapping
+    @Operation(summary = "List a group's expenses.", security = @SecurityRequirement(name = "bearerAuth"))
+    @ApiResponse(responseCode = "default", description = "Structured error response; see ErrorResponse.code for codes.",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<List<ExpenseResponse>> getExpenses(
             @PathVariable Long groupId,
             Authentication authentication) {
@@ -38,6 +53,10 @@ public class ExpenseController {
     }
 
     @DeleteMapping("/{expenseId}")
+    @Operation(summary = "Delete an expense as its creator or a group admin.",
+            security = @SecurityRequirement(name = "bearerAuth"))
+    @ApiResponse(responseCode = "default", description = "Structured error response; see ErrorResponse.code for codes.",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<Void> deleteExpense(
             @PathVariable Long groupId,
             @PathVariable Long expenseId,

@@ -3,11 +3,18 @@ package com.splitease.group;
 import com.splitease.group.dto.CreateGroupRequest;
 import com.splitease.group.dto.GroupResponse;
 import com.splitease.group.dto.JoinGroupRequest;
+import com.splitease.common.dto.ErrorResponse;
 import com.splitease.common.exception.ApiException;
 import com.splitease.user.User;
 import com.splitease.user.UserRepository;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -19,6 +26,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/v1/groups")
 @RequiredArgsConstructor
+@Tag(name = "Groups", description = "Create groups, manage invite membership, and read group details.")
 public class GroupController {
 
     private final ExpenseGroupRepository groupRepository;
@@ -32,6 +40,10 @@ public class GroupController {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     @PostMapping
+    @Operation(summary = "Create a group with the authenticated user as admin.",
+            security = @SecurityRequirement(name = "bearerAuth"))
+    @ApiResponse(responseCode = "default", description = "Structured error response; see ErrorResponse.code for codes.",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<GroupResponse> createGroup(
             @Valid @RequestBody CreateGroupRequest request,
             Authentication authentication
@@ -62,6 +74,10 @@ public class GroupController {
     }
 
     @PostMapping("/join")
+    @Operation(summary = "Join a group using its invite code.",
+            security = @SecurityRequirement(name = "bearerAuth"))
+    @ApiResponse(responseCode = "default", description = "Structured error response; see ErrorResponse.code for codes.",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<GroupResponse> joinGroup(
             @Valid @RequestBody JoinGroupRequest request,
             Authentication authentication
@@ -91,6 +107,10 @@ public class GroupController {
     }
 
     @GetMapping
+    @Operation(summary = "List groups the authenticated user belongs to.",
+            security = @SecurityRequirement(name = "bearerAuth"))
+    @ApiResponse(responseCode = "default", description = "Structured error response; see ErrorResponse.code for codes.",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<List<GroupResponse>> getUserGroups(Authentication authentication) {
         User currentUser = (User) authentication.getPrincipal();
 
@@ -109,6 +129,10 @@ public class GroupController {
     }
 
     @GetMapping("/{groupId}")
+    @Operation(summary = "Get group details and member information.",
+            security = @SecurityRequirement(name = "bearerAuth"))
+    @ApiResponse(responseCode = "default", description = "Structured error response; see ErrorResponse.code for codes.",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<GroupResponse> getGroup(
             @PathVariable Long groupId,
             Authentication authentication
