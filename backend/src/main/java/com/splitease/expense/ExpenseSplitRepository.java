@@ -16,6 +16,9 @@ public interface ExpenseSplitRepository extends JpaRepository<ExpenseSplit, Long
 
     Optional<ExpenseSplit> findByExpenseIdAndUserId(Long expenseId, Long userId);
 
+    @Query("SELECT DISTINCT s.user.id FROM ExpenseSplit s WHERE s.expense.group.id = :groupId")
+    List<Long> findSplitUserIdsByGroupId(@Param("groupId") Long groupId);
+
     @Query("""
         SELECT s.user.id, SUM(s.owedAmount)
         FROM ExpenseSplit s

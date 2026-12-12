@@ -19,8 +19,11 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import com.splitease.user.User;
 
 import java.util.List;
@@ -32,6 +35,7 @@ import java.util.List;
 public class ExpenseController {
 
     private final ExpenseService expenseService;
+    private final ExpenseCsvExportService csvExportService;
 
     @PostMapping
     @Operation(summary = "Create an expense and its participant splits.",
@@ -95,6 +99,35 @@ public class ExpenseController {
         Pagination pagination = Pagination.expense(page, size, sort);
         PageEnvelope<ExpenseResponse> expenses = expenseService.getExpenses(groupId, currentUserId, filters, pagination);
         return ResponseEntity.ok(expenses);
+    }
+
+    @GetMapping(value = "/export.csv", produces = "text/csv")
+    @Operation(summary = "Export filtered group expenses as CSV.",
+            description = "Uses the same filters as the expense list and streams at most 10,000 rows.",
+            security = @SecurityRequirement(name = "bearerAuth"))
+    @ApiResponse(responseCode = "422", description = "The filtered result exceeds the export row limit.",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    public ResponseEntity<StreamingResponseBody> exportExpenses(
+            @PathVariable Long groupId,
+            @Parameter(description = "Case-insensitive literal description search.") @RequestParam(required = false) String q,
+            @Parameter(description = "Exact category match, case-insensitive.") @RequestParam(required = false) String category,
+            @Parameter(description = "Payer user ID.") @RequestParam(required = false) String paidBy,
+            @Parameter(description = "Inclusive start date (YYYY-MM-DD).") @RequestParam(required = false) String from,
+            @Parameter(description = "Inclusive end date (YYYY-MM-DD).") @RequestParam(required = false) String to,
+            @Parameter(description = "Minimum total amount, inclusive.") @RequestParam(required = false) String minAmount,
+            @Parameter(description = "Maximum total amount, inclusive.") @RequestParam(required = false) String maxAmount,
+            Authentication authentication) {
+        Long currentUserId = ((User) authentication.getPrincipal()).getId();
+        ExpenseFilters filters = ExpenseFilters.parse(q, category, paidBy, from, to, minAmount, maxAmount);
+        ExpenseCsvExport export = csvExportService.prepare(groupId, currentUserId, filters);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("text/csv; charset=UTF-8"))
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        org.springframework.http.ContentDisposition.attachment()
+                                .filename(export.filename())
+                                .build()
+                                .toString())
+                .body(export.body());
     }
 
     @DeleteMapping("/{expenseId}")

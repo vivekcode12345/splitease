@@ -22,6 +22,8 @@ import com.splitease.user.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -167,6 +169,19 @@ public class ExpenseService {
                 .map(this::toResponse)
                 .toList();
         return PageEnvelope.of(content, page.getNumber(), page.getSize(), page.getTotalElements());
+    }
+
+    public List<ExpenseResponse> getExportPage(Long groupId, Long currentUserId, ExpenseFilters filters,
+                                               int pageNumber, int pageSize) {
+        if (!groupMemberRepository.existsByGroupIdAndUserId(groupId, currentUserId)) {
+            throw ApiException.forbidden("NOT_MEMBER", "You are not a member of this group");
+        }
+        var pageable = PageRequest.of(pageNumber, pageSize,
+                Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")));
+        var page = expenseRepository.searchIds(groupId, filters, pageable);
+        Map<Long, Expense> expensesById = expenseRepository.findPageWithDetails(page.getContent()).stream()
+                .collect(Collectors.toMap(Expense::getId, Function.identity()));
+        return page.getContent().stream().map(expensesById::get).map(this::toResponse).toList();
     }
 
     @Transactional

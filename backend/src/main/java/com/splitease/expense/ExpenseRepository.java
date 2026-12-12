@@ -13,6 +13,9 @@ public interface ExpenseRepository extends JpaRepository<Expense, Long>, Expense
 
     Optional<Expense> findByIdAndGroupId(Long id, Long groupId);
 
+    @Query("SELECT DISTINCT e.paidBy.id FROM Expense e WHERE e.group.id = :groupId")
+    List<Long> findPayerIdsByGroupId(@Param("groupId") Long groupId);
+
     @Query("""
         SELECT DISTINCT e FROM Expense e
         LEFT JOIN FETCH e.splits s

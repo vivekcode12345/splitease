@@ -29,6 +29,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -45,6 +46,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -815,6 +817,63 @@ class SpliteaseBackendApplicationTests {
     }
 
     @Test
+    void csvExportAppliesFiltersEscapesCellsAndKeepsUnicodeNames() throws Exception {
+        TestUser alice = register("München Owner", uniqueEmail(), "password-alice");
+        TestUser bob = register("李雪", uniqueEmail(), "password-bob");
+        long groupId = createGroup(alice, "Café Crew");
+        joinGroup(groupId, alice.token(), bob);
+        mockMvc.perform(apiPost("/v1/groups/" + groupId + "/expenses")
+                        .header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of(
+                                "description", "Lunch, \"team\"\nsecond line",
+                                "totalAmount", new BigDecimal("12.00"),
+                                "splitType", "EXACT",
+                                "category", "Food",
+                                "paidBy", alice.id(),
+                                "splits", List.of(
+                                        Map.of("userId", alice.id(), "owedAmount", new BigDecimal("6.00")),
+                                        Map.of("userId", bob.id(), "owedAmount", new BigDecimal("6.00")))))))
+                .andExpect(status().isOk());
+        mockMvc.perform(apiPost("/v1/groups/" + groupId + "/expenses")
+                        .header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of(
+                                "description", "=1+1",
+                                "totalAmount", new BigDecimal("7.00"),
+                                "splitType", "EQUAL",
+                                "category", "Travel",
+                                "paidBy", alice.id(),
+                                "splits", List.of(Map.of("userId", alice.id()))))))
+                .andExpect(status().isOk());
+
+        MvcResult filtered = performCsvExport(
+                "/v1/groups/" + groupId + "/expenses/export.csv?category=Food&minAmount=12&maxAmount=12",
+                alice.token());
+        assertThat(filtered.getResponse().getContentType()).contains("text/csv", "UTF-8");
+        assertThat(filtered.getResponse().getHeader("Content-Disposition"))
+                .contains("cafe-crew-expenses.csv");
+        String filteredCsv = filtered.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(filteredCsv).contains("李雪");
+        assertThat(filteredCsv).contains("\"Lunch, \"\"team\"\"\nsecond line\"");
+        assertThat(filteredCsv).doesNotContain("=1+1");
+
+        String allCsv = performCsvExport(
+                "/v1/groups/" + groupId + "/expenses/export.csv", alice.token())
+                .getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(allCsv).contains(",'=1+1,Travel,");
+    }
+
+    private MvcResult performCsvExport(String path, String token) throws Exception {
+        MvcResult result = mockMvc.perform(apiGet(path, token))
+                .andExpect(status().isOk())
+                .andReturn();
+        return result.getRequest().isAsyncStarted()
+                ? mockMvc.perform(asyncDispatch(result)).andReturn()
+                : result;
+    }
+
+    @Test
     void expenseIdempotencyReplaysResponseAndRejectsChangedBody() throws Exception {
         TestUser alice = register("Idempotent User", uniqueEmail(), "password-alice");
         long groupId = createGroup(alice, "Idempotency group");
@@ -1010,6 +1069,9 @@ class SpliteaseBackendApplicationTests {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("NOT_MEMBER"));
         mockMvc.perform(apiGet("/v1/groups/" + groupId + "/activity", bob.token()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("NOT_MEMBER"));
+        mockMvc.perform(apiGet("/v1/groups/" + groupId + "/expenses/export.csv", bob.token()))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("NOT_MEMBER"));
 
