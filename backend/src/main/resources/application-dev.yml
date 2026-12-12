@@ -8,3 +8,5 @@ logging:
 app:
   docs:
     enabled: true
+  security:
+    cookie-secure: false

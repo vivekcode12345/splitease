@@ -70,7 +70,7 @@ public class SecurityConfig {
                         auth.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
                                 .permitAll();
                     }
-                    auth.requestMatchers("/auth/me").authenticated()
+                    auth.requestMatchers("/auth/me", "/auth/logout-all", "/auth/change-password").authenticated()
                             .requestMatchers("/auth/**").permitAll()
                             .anyRequest().authenticated();
                 })

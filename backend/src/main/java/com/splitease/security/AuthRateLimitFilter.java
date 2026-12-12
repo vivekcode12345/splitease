@@ -32,6 +32,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
 
     private static final String LOGIN_PATH = "/auth/login";
     private static final String REGISTER_PATH = "/auth/register";
+    private static final String REFRESH_PATH = "/auth/refresh";
 
     private final AuthAttemptRateLimiter rateLimiter;
     private final ObjectMapper objectMapper;
@@ -45,7 +46,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             return true;
         }
         String path = request.getServletPath();
-        return !LOGIN_PATH.equals(path) && !REGISTER_PATH.equals(path);
+        return !LOGIN_PATH.equals(path) && !REGISTER_PATH.equals(path) && !REFRESH_PATH.equals(path);
     }
 
     @Override
@@ -57,7 +58,10 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         byte[] body = request.getInputStream().readAllBytes();
         String email = extractEmail(body);
         String ipAddress = clientIp(request);
-        long retryAfter = rateLimiter.retryAfterSeconds(ipAddress, email);
+        boolean refreshRequest = REFRESH_PATH.equals(request.getServletPath());
+        long retryAfter = refreshRequest
+                ? rateLimiter.retryAfterSecondsForRefresh(ipAddress)
+                : rateLimiter.retryAfterSeconds(ipAddress, email);
 
         if (retryAfter > 0) {
             writeRateLimitResponse(request, response, retryAfter);
@@ -68,7 +72,11 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             filterChain.doFilter(new CachedBodyRequest(request, body), response);
         } finally {
             int status = response.getStatus();
-            if (status >= 400 && status < 500) {
+            if (refreshRequest) {
+                if (status >= 400 && status < 500 && status != 409) {
+                    rateLimiter.recordRefreshFailure(ipAddress);
+                }
+            } else if (status >= 400 && status < 500) {
                 rateLimiter.recordFailure(ipAddress, email);
             } else if (status < 400) {
                 rateLimiter.recordSuccess(ipAddress, email);

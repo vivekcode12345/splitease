@@ -55,6 +55,22 @@ class AuthAttemptRateLimiterTest {
         assertThat(limiter.retryAfterSeconds("192.0.2.1", "second@example.com")).isZero();
     }
 
+    @Test
+    void refreshFailuresAreLimitedToThirtyPerMinutePerIp() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-12T12:00:00Z"));
+        AuthAttemptRateLimiter limiter = new AuthAttemptRateLimiter(clock);
+        for (int attempt = 0; attempt < 30; attempt++) {
+            limiter.recordRefreshFailure("192.0.2.9");
+        }
+
+        assertThat(limiter.retryAfterSecondsForRefresh("192.0.2.9")).isEqualTo(60);
+        assertThat(limiter.retryAfterSecondsForRefresh("192.0.2.10")).isZero();
+
+        clock.advance(Duration.ofMinutes(1));
+
+        assertThat(limiter.retryAfterSecondsForRefresh("192.0.2.9")).isZero();
+    }
+
     private void addFiveFailures(AuthAttemptRateLimiter limiter, String ipAddress, String email) {
         for (int attempt = 0; attempt < 5; attempt++) {
             limiter.recordFailure(ipAddress, email);
