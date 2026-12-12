@@ -20,19 +20,20 @@ const renderLogin = () =>
   );
 
 describe("Login validation", () => {
-  it("requires both email and password", () => {
+  it("requires both email and password", async () => {
     renderLogin();
 
-    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
 
     expect(screen.getByText("Email is required")).toBeInTheDocument();
     expect(screen.getByText("Password is required")).toBeInTheDocument();
   });
 
-  it("rejects malformed email without attempting login", () => {
+  it("rejects malformed email without attempting login", async () => {
     const login = vi.spyOn(authApi, "login");
     renderLogin();
 
+    await screen.findByRole("button", { name: "Sign in" });
     fireEvent.change(screen.getByPlaceholderText("name@company.com"), {
       target: { value: "invalid-email" },
     });

@@ -8,7 +8,7 @@ export interface AuthContextType {
   isAuthenticated: boolean;
   login: (token: string, user: UserInfo) => void;
   register: (token: string, user: UserInfo) => void;
-  logout: () => void;
+  logout: () => Promise<void>;
   fetchUser: () => Promise<void>;
 }
 

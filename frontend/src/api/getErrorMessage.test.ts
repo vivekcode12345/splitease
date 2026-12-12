@@ -21,6 +21,15 @@ describe("getErrorMessage", () => {
     ["LAST_MEMBER", "The last member cannot leave this group."],
     ["INVALID_QUERY_PARAM", "One or more filters are invalid. Review the search and try again."],
     ["EXPORT_TOO_LARGE", "This export is too large. Narrow the filters and try again."],
+    ["TOKEN_REUSE_DETECTED", "Your session was revoked for safety. Please sign in again."],
+    ["REFRESH_IN_PROGRESS", "Your session is refreshing. Please retry shortly."],
+    ["CSRF_CHECK_FAILED", "This request could not be verified. Reload the page and try again."],
+    ["INVALID_REFRESH_TOKEN", "Your session has expired. Please sign in again."],
+    ["REFRESH_TOKEN_EXPIRED", "Your session has expired. Please sign in again."],
+    ["CURRENT_PASSWORD_INCORRECT", "Current password is incorrect."],
+    ["PASSWORD_TOO_SHORT", "Password must be at least 10 characters."],
+    ["PASSWORD_REUSED", "New password must differ from your current password."],
+    ["PASSWORD_EQUALS_EMAIL", "New password must differ from your email."],
   ])("maps %s to a friendly message", (code, message) => {
     expect(
       getErrorMessage({

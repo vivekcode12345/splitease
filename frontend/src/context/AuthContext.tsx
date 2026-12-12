@@ -5,61 +5,80 @@ import {
   ReactNode,
 } from "react";
 import { authApi } from "../api/auth";
-import { setToken, removeToken, getToken } from "../api/client";
+import {
+  clearLegacyStoredToken,
+  refreshAccessToken,
+  removeToken,
+  getToken,
+  setSessionExpiredHandler,
+  setToken,
+} from "../api/client";
 import type { UserInfo } from "../types";
 import { AuthContext } from "./AuthContextDefinition";
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<UserInfo | null>(null);
-  const [isLoading, setIsLoading] = useState(() => Boolean(getToken()));
+  const [isLoading, setIsLoading] = useState(true);
 
   const token = getToken();
-  const loading = Boolean(token) && isLoading;
+  const isAuthenticated = !!user;
 
-  const isAuthenticated = !!token && !!user;
-
-  const login = useCallback((token: string, user: UserInfo) => {
-    setToken(token);
-    setUser(user);
+  const login = useCallback((tokenValue: string, userInfo: UserInfo) => {
+    setToken(tokenValue);
+    setUser(userInfo);
+    setIsLoading(false);
   }, []);
 
-  const register = useCallback((token: string, user: UserInfo) => {
-    setToken(token);
-    setUser(user);
+  const register = useCallback((tokenValue: string, userInfo: UserInfo) => {
+    setToken(tokenValue);
+    setUser(userInfo);
+    setIsLoading(false);
   }, []);
 
-  const logout = useCallback(() => {
-    removeToken();
+  const logout = useCallback(async () => {
+    try {
+      await authApi.logout();
+    } catch {
+      removeToken();
+    }
     setUser(null);
     window.location.href = "/login";
   }, []);
 
-  const fetchUserData = useCallback(() => authApi.me(), []);
-
   const fetchUser = useCallback(async () => {
-    if (!token) return;
     try {
-      const userData = await fetchUserData();
-      setUser(userData);
+      setUser(await authApi.me());
     } catch {
       removeToken();
       setUser(null);
-    } finally {
-      setIsLoading(false);
     }
-  }, [fetchUserData, token]);
+  }, []);
 
   useEffect(() => {
-    if (!token) return;
+    setSessionExpiredHandler(() => {
+      setUser(null);
+    });
+    return () => {
+      setSessionExpiredHandler(null);
+    };
+  }, []);
+
+  useEffect(() => {
+    clearLegacyStoredToken();
     let active = true;
-    fetchUserData()
-      .then((userData) => {
-        if (active) setUser(userData);
-      })
-      .catch(() => {
-        if (active) {
-          removeToken();
-          setUser(null);
+    refreshAccessToken()
+      .then(async (restoredToken) => {
+        if (!active) return;
+        if (restoredToken) {
+          try {
+            const userData = await authApi.me();
+            if (active) setUser(userData);
+          } catch {
+            if (active) {
+              removeToken();
+              setUser(null);
+            }
+          }
         }
       })
       .finally(() => {
@@ -68,10 +87,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     return () => {
       active = false;
     };
-  }, [fetchUserData, token]);
+  }, []);
 
-  if (loading) {
-    return null;
+  if (isLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center text-sm text-muted">
+        Loading…
+      </div>
+    );
   }
 
   return (
@@ -79,7 +102,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       value={{
         user,
         token,
-        isLoading: loading,
+        isLoading,
         isAuthenticated,
         login,
         register,

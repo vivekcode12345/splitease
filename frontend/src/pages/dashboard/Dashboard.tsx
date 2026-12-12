@@ -9,6 +9,7 @@ import { SettleTab } from "./SettleTab";
 import { SettlementsTab } from "./SettlementsTab";
 import { MembersTab } from "./MembersTab";
 import { ActivityTab } from "./ActivityTab";
+import { ProfileTab } from "./ProfileTab";
 import { CreateGroupModal } from "../../components/groups/CreateGroupModal";
 import { JoinGroupModal } from "../../components/groups/JoinGroupModal";
 import { AddExpenseModal } from "../../components/expenses/AddExpenseModal";
@@ -23,11 +24,12 @@ import {
   PanelLeft,
   Plus,
   ReceiptText,
+  Settings,
   Users,
 } from "lucide-react";
 import { Toast } from "../../components/ui/Toast";
 
-type Tab = "overview" | "expenses" | "settle" | "settlements" | "members" | "activity";
+type Tab = "overview" | "expenses" | "settle" | "settlements" | "members" | "activity" | "settings";
 
 const tabs: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -36,6 +38,7 @@ const tabs: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "settlements", label: "Settlements", icon: History },
   { id: "members", label: "Members", icon: Users },
   { id: "activity", label: "Activity", icon: Activity },
+  { id: "settings", label: "Settings", icon: Settings },
 ];
 
 const Dashboard: React.FC = () => {
@@ -347,6 +350,9 @@ const Dashboard: React.FC = () => {
               </div>
               <div hidden={activeTab !== "activity"}>
                 <ActivityTab key={activeGroup.id} groupId={activeGroup.id} />
+              </div>
+              <div hidden={activeTab !== "settings"}>
+                <ProfileTab />
               </div>
             </>
           )}
