@@ -174,6 +174,22 @@ class ExpenseServiceSplitTest {
     }
 
     @Test
+    @DisplayName("Invalid split type, missing non-equal splits, and missing participant are rejected")
+    void requiredSplitInputIsValidated() {
+        assertBadRequest(() -> expenseService.createExpense(GROUP_ID, U1,
+                request(null, new BigDecimal("10.00"), List.of())), "INVALID_SPLIT_TYPE");
+
+        assertBadRequest(() -> expenseService.createExpense(GROUP_ID, U1,
+                request(SplitType.EXACT, new BigDecimal("10.00"), List.of())), "SPLITS_REQUIRED");
+        assertBadRequest(() -> expenseService.createExpense(GROUP_ID, U1,
+                request(SplitType.PERCENTAGE, new BigDecimal("10.00"), List.of())), "SPLITS_REQUIRED");
+
+        assertBadRequest(() -> expenseService.createExpense(GROUP_ID, U1,
+                request(SplitType.EQUAL, new BigDecimal("10.00"), List.of(split(null, null, null)))),
+                "INVALID_PARTICIPANT");
+    }
+
+    @Test
     @DisplayName("EXACT split with matching sum → succeeds")
     void exactSplitValidSumSucceeds() {
         mockGroupAndMembers();

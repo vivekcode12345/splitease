@@ -7,7 +7,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -156,5 +158,99 @@ class DebtSimplificationServiceTest {
         assertThat(result.getRawTransactionCount()).isEqualTo(1);
         assertThat(result.getSimplifiedTransactionCount()).isEqualTo(1);
         assertThat(result.getTransactionsSaved()).isZero();
+    }
+
+    @Test
+    void oneDebtorCanSettleWithManyCreditors() {
+        List<MemberBalanceDto> balances = List.of(
+                b(1L, "Debtor", new BigDecimal("-100.00")),
+                b(2L, "A", new BigDecimal("30.00")),
+                b(3L, "B", new BigDecimal("30.00")),
+                b(4L, "C", new BigDecimal("40.00")));
+
+        DebtSimplificationResult result = service.simplifyDebts(balances, List.of());
+
+        assertThat(result.getTransactions()).hasSize(3);
+        assertTransfersConserveBalances(balances, result.getTransactions());
+    }
+
+    @Test
+    void manyDebtorsCanSettleWithOneCreditor() {
+        List<MemberBalanceDto> balances = List.of(
+                b(1L, "Creditor", new BigDecimal("100.00")),
+                b(2L, "A", new BigDecimal("-10.00")),
+                b(3L, "B", new BigDecimal("-20.00")),
+                b(4L, "C", new BigDecimal("-70.00")));
+
+        DebtSimplificationResult result = service.simplifyDebts(balances, List.of());
+
+        assertThat(result.getTransactions()).hasSize(3);
+        assertTransfersConserveBalances(balances, result.getTransactions());
+    }
+
+    @Test
+    void onePaisaBalanceProducesAnExactOnePaisaTransfer() {
+        List<MemberBalanceDto> balances = List.of(
+                b(1L, "Creditor", new BigDecimal("0.01")),
+                b(2L, "Debtor", new BigDecimal("-0.01")));
+
+        DebtSimplificationResult result = service.simplifyDebts(balances, List.of());
+
+        assertThat(result.getTransactions()).hasSize(1);
+        assertThat(result.getTransactions().get(0).getAmount()).isEqualByComparingTo("0.01");
+        assertTransfersConserveBalances(balances, result.getTransactions());
+    }
+
+    @Test
+    void emptyBalancesProduceNoTransactions() {
+        DebtSimplificationResult result = service.simplifyDebts(List.of(), List.of());
+
+        assertThat(result.getRawTransactionCount()).isZero();
+        assertThat(result.getSimplifiedTransactionCount()).isZero();
+        assertThat(result.getTransactions()).isEmpty();
+    }
+
+    @Test
+    void twoHundredRandomBalancedSetsConserveEveryMemberBalance() {
+        Random random = new Random(20261212L);
+
+        for (int sample = 0; sample < 200; sample++) {
+            int memberCount = random.nextInt(9) + 2;
+            List<MemberBalanceDto> balances = new ArrayList<>(memberCount);
+            long totalCents = 0;
+            for (int i = 0; i < memberCount - 1; i++) {
+                long cents = random.nextInt(200_001) - 100_000;
+                totalCents += cents;
+                balances.add(b((long) i + 1, "Member " + i,
+                        BigDecimal.valueOf(cents, 2)));
+            }
+            balances.add(b((long) memberCount, "Final member",
+                    BigDecimal.valueOf(-totalCents, 2)));
+
+            assertThat(balances.stream()
+                    .map(MemberBalanceDto::getNetBalance)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add))
+                    .isEqualByComparingTo(BigDecimal.ZERO);
+
+            DebtSimplificationResult result = service.simplifyDebts(balances, List.of());
+            assertTransfersConserveBalances(balances, result.getTransactions());
+        }
+    }
+
+    private void assertTransfersConserveBalances(List<MemberBalanceDto> balances,
+                                                 List<SimplifiedTransactionDto> transactions) {
+        for (MemberBalanceDto member : balances) {
+            BigDecimal received = transactions.stream()
+                    .filter(transaction -> transaction.getToUserId().equals(member.getUserId()))
+                    .map(SimplifiedTransactionDto::getAmount)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal paid = transactions.stream()
+                    .filter(transaction -> transaction.getFromUserId().equals(member.getUserId()))
+                    .map(SimplifiedTransactionDto::getAmount)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            assertThat(received.subtract(paid))
+                    .as("net transfer for member %s", member.getUserId())
+                    .isEqualByComparingTo(member.getNetBalance());
+        }
     }
 }

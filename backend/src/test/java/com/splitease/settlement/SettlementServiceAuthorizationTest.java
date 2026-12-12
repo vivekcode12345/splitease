@@ -192,4 +192,22 @@ class SettlementServiceAuthorizationTest {
                 GROUP_ID, PAYER_ID, request("40.01")), 400, "OVERPAYMENT");
         verify(settlementRepository, never()).save(any(Settlement.class));
     }
+
+    @Test
+    void settlementCannotExceedPayerDebtWhenItIsTheSmallerLimit() {
+        arrangeMembership(PAYER_ID, GroupRole.MEMBER);
+        arrangeBalances(new BigDecimal("-25.00"), new BigDecimal("40.00"));
+
+        assertApiError(() -> settlementService.createSettlement(
+                GROUP_ID, PAYER_ID, request("25.01")), 400, "OVERPAYMENT");
+        verify(settlementRepository, never()).save(any(Settlement.class));
+    }
+
+    @Test
+    void settlementAmountMustBePositive() {
+        CreateSettlementRequest zeroAmount = request("0.00");
+        assertApiError(() -> settlementService.createSettlement(
+                GROUP_ID, PAYER_ID, zeroAmount), 400, "INVALID_SETTLEMENT_AMOUNT");
+        verify(settlementRepository, never()).save(any(Settlement.class));
+    }
 }
