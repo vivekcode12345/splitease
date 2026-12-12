@@ -3,6 +3,7 @@ package com.splitease.expense;
 import com.splitease.common.dto.ErrorResponse;
 import com.splitease.expense.dto.CreateExpenseRequest;
 import com.splitease.expense.dto.ExpenseResponse;
+import com.splitease.expense.dto.UpdateExpenseRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import io.swagger.v3.oas.annotations.Operation;
@@ -21,7 +22,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/v1/groups/{groupId}/expenses")
 @RequiredArgsConstructor
-@Tag(name = "Expenses", description = "Create, list, and delete group expenses.")
+@Tag(name = "Expenses", description = "Create, update, list, and delete group expenses.")
 public class ExpenseController {
 
     private final ExpenseService expenseService;
@@ -37,6 +38,21 @@ public class ExpenseController {
             Authentication authentication) {
         Long currentUserId = ((User) authentication.getPrincipal()).getId();
         ExpenseResponse response = expenseService.createExpense(groupId, currentUserId, request);
+        return ResponseEntity.ok(response);
+    }
+
+    @PutMapping("/{expenseId}")
+    @Operation(summary = "Update an expense with its expected version.",
+            security = @SecurityRequirement(name = "bearerAuth"))
+    @ApiResponse(responseCode = "default", description = "Structured error response; see ErrorResponse.code for codes.",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    public ResponseEntity<ExpenseResponse> editExpense(
+            @PathVariable Long groupId,
+            @PathVariable Long expenseId,
+            @Valid @RequestBody UpdateExpenseRequest request,
+            Authentication authentication) {
+        Long currentUserId = ((User) authentication.getPrincipal()).getId();
+        ExpenseResponse response = expenseService.editExpense(groupId, expenseId, currentUserId, request);
         return ResponseEntity.ok(response);
     }
 

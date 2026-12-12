@@ -5,6 +5,7 @@ import com.splitease.expense.dto.CreateExpenseRequest;
 import com.splitease.expense.dto.CreateExpenseSplitRequest;
 import com.splitease.expense.dto.ExpenseResponse;
 import com.splitease.expense.dto.ExpenseSplitResponse;
+import com.splitease.expense.dto.UpdateExpenseRequest;
 import com.splitease.group.ExpenseGroup;
 import com.splitease.group.ExpenseGroupRepository;
 import com.splitease.group.GroupMember;
@@ -21,6 +22,7 @@ import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 @Service
@@ -46,33 +48,7 @@ public class ExpenseService {
             throw ApiException.forbidden("NOT_MEMBER", "You are not a member of this group");
         }
 
-        if (!groupMemberRepository.existsByGroupIdAndUserId(groupId, request.getPaidBy())) {
-            throw ApiException.badRequest("INVALID_PAID_BY", "Paid-by user is not a member of this group");
-        }
-
-        List<Long> participantIds;
-        List<CreateExpenseSplitRequest> splitRequests = request.getSplits();
-        if (splitRequests == null || splitRequests.isEmpty()) {
-            participantIds = groupMemberRepository.findByGroupId(groupId).stream()
-                    .map(GroupMember::getUserId)
-                    .toList();
-        } else {
-            participantIds = splitRequests.stream()
-                    .map(CreateExpenseSplitRequest::getUserId)
-                    .toList();
-            for (Long uid : participantIds) {
-                if (!groupMemberRepository.existsByGroupIdAndUserId(groupId, uid)) {
-                    throw ApiException.badRequest("INVALID_PARTICIPANT",
-                            "User " + uid + " is not a member of this group");
-                }
-            }
-        }
-
-        if (participantIds.isEmpty()) {
-            throw ApiException.badRequest("NO_PARTICIPANTS", "Group has no members to split with");
-        }
-
-        List<ExpenseSplit> splits = computeSplits(request, participantIds);
+        List<ExpenseSplit> splits = computeSplitsForGroup(groupId, request);
 
         User paidByUser = userRepository.getReferenceById(request.getPaidBy());
         User createdByUser = userRepository.getReferenceById(currentUserId);
@@ -90,6 +66,44 @@ public class ExpenseService {
         splits.forEach(s -> s.setExpense(expense));
         Expense saved = expenseRepository.save(expense);
 
+        return toResponse(saved);
+    }
+
+    @Transactional
+    public ExpenseResponse editExpense(
+            Long groupId,
+            Long expenseId,
+            Long currentUserId,
+            UpdateExpenseRequest request) {
+        validateUpdateRequest(request);
+
+        Expense expense = expenseRepository.findByIdAndGroupId(expenseId, groupId)
+                .orElseThrow(() -> ApiException.notFound("EXPENSE_NOT_FOUND", "Expense not found"));
+
+        boolean isCreator = expense.getCreatedBy() != null
+                && currentUserId.equals(expense.getCreatedBy().getId());
+        boolean isAdmin = !isCreator && groupMemberRepository.findByGroupIdAndUserId(groupId, currentUserId)
+                .map(member -> member.getRole() == GroupRole.ADMIN)
+                .orElse(false);
+        if (!isCreator && !isAdmin) {
+            throw ApiException.forbidden("NOT_ALLOWED",
+                    "Only the expense creator or a group admin can edit this expense");
+        }
+
+        if (!Objects.equals(expense.getVersion(), request.getVersion())) {
+            throw expenseVersionConflict();
+        }
+
+        List<ExpenseSplit> updatedSplits = computeSplitsForGroup(groupId, request);
+        expense.setDescription(request.getDescription());
+        expense.setTotalAmount(request.getTotalAmount());
+        expense.setCategory(request.getCategory());
+        expense.setPaidBy(userRepository.getReferenceById(request.getPaidBy()));
+        expense.setSplitType(request.getSplitType());
+        expense.setUpdatedBy(userRepository.getReferenceById(currentUserId));
+        replaceSplits(expense, updatedSplits);
+
+        Expense saved = expenseRepository.saveAndFlush(expense);
         return toResponse(saved);
     }
 
@@ -132,6 +146,45 @@ public class ExpenseService {
         }
 
         return splits;
+    }
+
+    private List<ExpenseSplit> computeSplitsForGroup(Long groupId, CreateExpenseRequest request) {
+        if (!groupMemberRepository.existsByGroupIdAndUserId(groupId, request.getPaidBy())) {
+            throw ApiException.badRequest("INVALID_PAID_BY", "Paid-by user is not a member of this group");
+        }
+
+        List<CreateExpenseSplitRequest> splitRequests = request.getSplits();
+        List<Long> participantIds;
+        if (splitRequests == null || splitRequests.isEmpty()) {
+            participantIds = groupMemberRepository.findByGroupId(groupId).stream()
+                    .map(GroupMember::getUserId)
+                    .toList();
+        } else {
+            participantIds = splitRequests.stream()
+                    .map(CreateExpenseSplitRequest::getUserId)
+                    .toList();
+            for (Long userId : participantIds) {
+                if (!groupMemberRepository.existsByGroupIdAndUserId(groupId, userId)) {
+                    throw ApiException.badRequest("INVALID_PARTICIPANT",
+                            "User " + userId + " is not a member of this group");
+                }
+            }
+        }
+
+        if (participantIds.isEmpty()) {
+            throw ApiException.badRequest("NO_PARTICIPANTS", "Group has no members to split with");
+        }
+        return computeSplits(request, participantIds);
+    }
+
+    private void replaceSplits(Expense expense, List<ExpenseSplit> replacements) {
+        List<ExpenseSplit> managedSplits = expense.getSplits();
+        managedSplits.clear();
+        expenseRepository.flush();
+        replacements.forEach(split -> {
+            split.setExpense(expense);
+            managedSplits.add(split);
+        });
     }
 
     private void validateExpenseRequest(CreateExpenseRequest request) {
@@ -178,6 +231,18 @@ public class ExpenseService {
                         "Each percentage must be greater than zero and at most 100");
             }
         }
+    }
+
+    private void validateUpdateRequest(UpdateExpenseRequest request) {
+        if (request == null || request.getVersion() == null) {
+            throw ApiException.badRequest("INVALID_EXPENSE_VERSION", "Expense version is required");
+        }
+        validateExpenseRequest(request);
+    }
+
+    private ApiException expenseVersionConflict() {
+        return ApiException.conflict("EXPENSE_VERSION_CONFLICT",
+                "This expense was updated by someone else. Reload it and try again.");
     }
 
     private void computeEqualSplits(BigDecimal total, List<Long> participantIds,
@@ -280,6 +345,12 @@ public class ExpenseService {
                         .build())
                 .splits(splitResponses)
                 .createdAt(expense.getCreatedAt())
+                .version(expense.getVersion())
+                .updatedAt(expense.getUpdatedAt())
+                .updatedBy(expense.getUpdatedBy() == null ? null : ExpenseResponse.Updater.builder()
+                        .id(expense.getUpdatedBy().getId())
+                        .name(expense.getUpdatedBy().getName())
+                        .build())
                 .build();
     }
 }

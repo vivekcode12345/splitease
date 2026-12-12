@@ -4,6 +4,7 @@ import com.splitease.common.exception.ApiException;
 import com.splitease.expense.dto.CreateExpenseRequest;
 import com.splitease.expense.dto.CreateExpenseSplitRequest;
 import com.splitease.expense.dto.ExpenseResponse;
+import com.splitease.expense.dto.UpdateExpenseRequest;
 import com.splitease.group.ExpenseGroup;
 import com.splitease.group.ExpenseGroupRepository;
 import com.splitease.group.GroupMember;
@@ -21,6 +22,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -67,6 +69,7 @@ class ExpenseServiceSplitTest {
         when(userRepository.getReferenceById(U3)).thenReturn(User.builder().id(U3).name("Carol").email("carol@test.com").build());
 
         when(expenseRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(expenseRepository.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
     }
 
     private CreateExpenseRequest request(SplitType splitType, BigDecimal totalAmount,
@@ -87,6 +90,46 @@ class ExpenseServiceSplitTest {
                 .owedAmount(owedAmount)
                 .percentage(percentage)
                 .build();
+    }
+
+    private UpdateExpenseRequest updateRequest(
+            SplitType splitType,
+            BigDecimal totalAmount,
+            List<CreateExpenseSplitRequest> splits) {
+        UpdateExpenseRequest request = new UpdateExpenseRequest();
+        request.setDescription("Updated expense");
+        request.setTotalAmount(totalAmount);
+        request.setSplitType(splitType);
+        request.setCategory("Travel");
+        request.setPaidBy(U1);
+        request.setSplits(splits);
+        request.setVersion(4L);
+        return request;
+    }
+
+    private Expense existingExpense(Long id, Long version, Long creatorId) {
+        Expense expense = Expense.builder()
+                .id(id)
+                .group(ExpenseGroup.builder().id(GROUP_ID).name("Test Group").build())
+                .paidBy(User.builder().id(U1).name("Alice").build())
+                .createdBy(User.builder().id(creatorId).name(creatorId.equals(U1) ? "Alice" : "Bob").build())
+                .description("Original expense")
+                .totalAmount(new BigDecimal("12.00"))
+                .splitType(SplitType.EQUAL)
+                .category("Food")
+                .version(version)
+                .splits(new ArrayList<>(List.of(ExpenseSplit.builder()
+                        .user(User.builder().id(U1).name("Alice").build())
+                        .owedAmount(new BigDecimal("12.00"))
+                        .build())))
+                .build();
+        expense.getSplits().forEach(split -> split.setExpense(expense));
+        return expense;
+    }
+
+    private void mockExpenseForEdit(Expense expense) {
+        when(expenseRepository.findByIdAndGroupId(expense.getId(), GROUP_ID))
+                .thenReturn(Optional.of(expense));
     }
 
     private void assertBadRequest(org.assertj.core.api.ThrowableAssert.ThrowingCallable action, String code) {
@@ -395,5 +438,163 @@ class ExpenseServiceSplitTest {
         expenseService.deleteExpense(GROUP_ID, 99L, U3);
 
         verify(expenseRepository).delete(expense);
+    }
+
+    @Test
+    @DisplayName("Edit recalculates equal splits and attributes the editor")
+    void editExpenseRecalculatesEqualSplits() {
+        mockGroupAndMembers();
+        Expense expense = existingExpense(99L, 4L, U1);
+        mockExpenseForEdit(expense);
+
+        ExpenseResponse response = expenseService.editExpense(
+                GROUP_ID,
+                99L,
+                U1,
+                updateRequest(SplitType.EQUAL, new BigDecimal("90.00"), List.of(
+                        split(U1, null, null), split(U2, null, null), split(U3, null, null))));
+
+        assertThat(response.getVersion()).isEqualTo(4L);
+        assertThat(response.getUpdatedBy().getId()).isEqualTo(U1);
+        assertThat(response.getUpdatedBy().getName()).isEqualTo("Alice");
+        assertThat(response.getSplits()).extracting("owedAmount")
+                .containsExactly(new BigDecimal("30.00"), new BigDecimal("30.00"), new BigDecimal("30.00"));
+        assertThat(expense.getSplits()).allSatisfy(split -> assertThat(split.getExpense()).isSameAs(expense));
+        verify(expenseRepository).saveAndFlush(expense);
+    }
+
+    @Test
+    @DisplayName("Edit reuses exact split validation and computation")
+    void editExpenseRecalculatesExactSplits() {
+        mockGroupAndMembers();
+        Expense expense = existingExpense(100L, 4L, U1);
+        mockExpenseForEdit(expense);
+
+        ExpenseResponse response = expenseService.editExpense(
+                GROUP_ID,
+                100L,
+                U1,
+                updateRequest(SplitType.EXACT, new BigDecimal("10.00"), List.of(
+                        split(U2, new BigDecimal("4.00"), null),
+                        split(U3, new BigDecimal("6.00"), null))));
+
+        assertThat(response.getSplits()).extracting("owedAmount")
+                .containsExactly(new BigDecimal("4.00"), new BigDecimal("6.00"));
+    }
+
+    @Test
+    @DisplayName("Edit reuses percentage split validation and computation")
+    void editExpenseRecalculatesPercentageSplits() {
+        mockGroupAndMembers();
+        Expense expense = existingExpense(101L, 4L, U1);
+        mockExpenseForEdit(expense);
+
+        ExpenseResponse response = expenseService.editExpense(
+                GROUP_ID,
+                101L,
+                U1,
+                updateRequest(SplitType.PERCENTAGE, new BigDecimal("10.00"), List.of(
+                        split(U2, null, new BigDecimal("25")),
+                        split(U3, null, new BigDecimal("75")))));
+
+        assertThat(response.getSplits()).extracting("owedAmount")
+                .containsExactly(new BigDecimal("2.50"), new BigDecimal("7.50"));
+        assertThat(response.getSplits()).extracting("percentage")
+                .containsExactly(new BigDecimal("25"), new BigDecimal("75"));
+    }
+
+    @Test
+    @DisplayName("Edit rejects stale versions with an expense version conflict")
+    void staleExpenseVersionReturnsConflict() {
+        Expense expense = existingExpense(102L, 5L, U1);
+        mockExpenseForEdit(expense);
+
+        assertThatThrownBy(() -> expenseService.editExpense(
+                GROUP_ID, 102L, U1,
+                updateRequest(SplitType.EQUAL, new BigDecimal("12.00"), List.of(split(U1, null, null)))))
+                .isInstanceOfSatisfying(ApiException.class, exception -> {
+                    assertThat(exception.getStatus().value()).isEqualTo(409);
+                    assertThat(exception.getCode()).isEqualTo("EXPENSE_VERSION_CONFLICT");
+                });
+    }
+
+    @Test
+    @DisplayName("A non-creator member cannot edit another member's expense")
+    void nonCreatorMemberCannotEditExpense() {
+        Expense expense = existingExpense(103L, 4L, U1);
+        mockExpenseForEdit(expense);
+        when(groupMemberRepository.findByGroupIdAndUserId(GROUP_ID, U2))
+                .thenReturn(Optional.of(GroupMember.builder().role(GroupRole.MEMBER).build()));
+
+        assertThatThrownBy(() -> expenseService.editExpense(
+                GROUP_ID, 103L, U2,
+                updateRequest(SplitType.EQUAL, new BigDecimal("12.00"), List.of(split(U1, null, null)))))
+                .isInstanceOfSatisfying(ApiException.class, exception -> {
+                    assertThat(exception.getStatus().value()).isEqualTo(403);
+                    assertThat(exception.getCode()).isEqualTo("NOT_ALLOWED");
+                });
+        verify(expenseRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("A group admin can edit another member's expense")
+    void groupAdminCanEditAnotherMembersExpense() {
+        mockGroupAndMembers();
+        Expense expense = existingExpense(105L, 4L, U1);
+        mockExpenseForEdit(expense);
+        when(groupMemberRepository.findByGroupIdAndUserId(GROUP_ID, U3))
+                .thenReturn(Optional.of(GroupMember.builder().role(GroupRole.ADMIN).build()));
+
+        ExpenseResponse response = expenseService.editExpense(
+                GROUP_ID,
+                105L,
+                U3,
+                updateRequest(SplitType.EQUAL, new BigDecimal("12.00"), List.of(split(U1, null, null))));
+
+        assertThat(response.getUpdatedBy().getId()).isEqualTo(U3);
+    }
+
+    @Test
+    @DisplayName("Edit uses the same validation errors as expense creation")
+    void editExpenseUsesCreateValidation() {
+        mockGroupAndMembers();
+        mockExpenseForEdit(existingExpense(104L, 4L, U1));
+        UpdateExpenseRequest missingVersion = updateRequest(
+                SplitType.EQUAL, new BigDecimal("10.00"), List.of());
+        missingVersion.setVersion(null);
+        List<UpdateExpenseRequest> invalidRequests = List.of(
+                missingVersion,
+                updateRequest(SplitType.EQUAL, new BigDecimal("10.999"), List.of()),
+                updateRequest(null, new BigDecimal("10.00"), List.of()),
+                updateRequest(SplitType.EXACT, new BigDecimal("10.00"), List.of()),
+                updateRequest(SplitType.EQUAL, new BigDecimal("10.00"), List.of(split(null, null, null))),
+                updateRequest(SplitType.EQUAL, new BigDecimal("10.00"), List.of(
+                        split(U1, null, null), split(U1, null, null))),
+                updateRequest(SplitType.EXACT, new BigDecimal("10.00"), List.of(split(U1, BigDecimal.ZERO, null))),
+                updateRequest(SplitType.EXACT, new BigDecimal("10.00"), List.of(
+                        split(U1, new BigDecimal("9.00"), null))),
+                updateRequest(SplitType.PERCENTAGE, new BigDecimal("10.00"), List.of(
+                        split(U1, null, new BigDecimal("100.01")))),
+                updateRequest(SplitType.PERCENTAGE, new BigDecimal("10.00"), List.of(
+                        split(U1, null, new BigDecimal("90")))));
+        List<String> expectedCodes = List.of(
+                "INVALID_EXPENSE_VERSION",
+                "INVALID_TOTAL_AMOUNT",
+                "INVALID_SPLIT_TYPE",
+                "SPLITS_REQUIRED",
+                "INVALID_PARTICIPANT",
+                "DUPLICATE_PARTICIPANT",
+                "INVALID_SPLIT_AMOUNT",
+                "SPLIT_SUM_MISMATCH",
+                "INVALID_SPLIT_PERCENTAGE",
+                "PERCENTAGE_SUM_MISMATCH");
+
+        for (int index = 0; index < invalidRequests.size(); index++) {
+            String expectedCode = expectedCodes.get(index);
+            UpdateExpenseRequest invalidRequest = invalidRequests.get(index);
+            assertBadRequest(
+                    () -> expenseService.editExpense(GROUP_ID, 104L, U1, invalidRequest),
+                    expectedCode);
+        }
     }
 }

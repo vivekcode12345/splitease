@@ -21,10 +21,16 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -193,6 +199,128 @@ class SpliteaseBackendApplicationTests {
     }
 
     @Test
+    void expenseCanBeEditedWithVersionAndUpdatedByMetadata() throws Exception {
+        TestUser alice = register("Edit Creator", uniqueEmail(), "password-alice");
+        TestUser bob = register("Edit Member", uniqueEmail(), "password-bob");
+        MvcResult groupResult = mockMvc.perform(apiPost("/v1/groups")
+                        .header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("name", "Editable group"))))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode group = objectMapper.readTree(groupResult.getResponse().getContentAsString());
+        long groupId = group.get("id").asLong();
+
+        mockMvc.perform(apiPost("/v1/groups/join")
+                        .header("Authorization", bearer(bob.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("inviteCode", group.get("inviteCode").asText()))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(apiPost("/v1/groups/" + groupId + "/expenses")
+                        .header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of(
+                                "description", "Original",
+                                "totalAmount", new BigDecimal("100.00"),
+                                "splitType", "EQUAL",
+                                "category", "Food",
+                                "paidBy", alice.id(),
+                                "splits", List.of(Map.of("userId", alice.id()), Map.of("userId", bob.id()))))))
+                .andExpect(status().isOk());
+
+        MvcResult listResult = mockMvc.perform(apiGet("/v1/groups/" + groupId + "/expenses", alice.token()))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode loadedExpense = objectMapper.readTree(listResult.getResponse().getContentAsString()).get(0);
+        long expenseId = loadedExpense.get("id").asLong();
+        long version = loadedExpense.get("version").asLong();
+
+        mockMvc.perform(apiPut("/v1/groups/" + groupId + "/expenses/" + expenseId)
+                        .header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of(
+                                "description", "Updated",
+                                "totalAmount", new BigDecimal("100.00"),
+                                "splitType", "EXACT",
+                                "category", "Travel",
+                                "paidBy", bob.id(),
+                                "version", version,
+                                "splits", List.of(
+                                        Map.of("userId", alice.id(), "owedAmount", new BigDecimal("40.00")),
+                                        Map.of("userId", bob.id(), "owedAmount", new BigDecimal("60.00")))))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.description").value("Updated"))
+                .andExpect(jsonPath("$.version").value(version + 1))
+                .andExpect(jsonPath("$.updatedAt").isNotEmpty())
+                .andExpect(jsonPath("$.updatedBy.id").value(alice.id()))
+                .andExpect(jsonPath("$.updatedBy.name").value("Edit Creator"));
+    }
+
+    @Test
+    void concurrentExpenseEditsWithSameVersionReturnOneSuccessAndOneConflict() throws Exception {
+        TestUser alice = register("Concurrent Editor", uniqueEmail(), "password-alice");
+        MvcResult groupResult = mockMvc.perform(apiPost("/v1/groups")
+                        .header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("name", "Concurrent edit group"))))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode group = objectMapper.readTree(groupResult.getResponse().getContentAsString());
+        long groupId = group.get("id").asLong();
+
+        MvcResult expenseResult = mockMvc.perform(apiPost("/v1/groups/" + groupId + "/expenses")
+                        .header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of(
+                                "description", "Before concurrent edits",
+                                "totalAmount", new BigDecimal("100.00"),
+                                "splitType", "EQUAL",
+                                "category", "Food",
+                                "paidBy", alice.id(),
+                                "splits", List.of(Map.of("userId", alice.id()))))))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode createdExpense = objectMapper.readTree(expenseResult.getResponse().getContentAsString());
+        long expenseId = createdExpense.get("id").asLong();
+        long version = createdExpense.get("version").asLong();
+        String requestBody = json(Map.of(
+                "description", "Concurrent edit",
+                "totalAmount", new BigDecimal("100.00"),
+                "splitType", "EQUAL",
+                "category", "Food",
+                "paidBy", alice.id(),
+                "version", version,
+                "splits", List.of(Map.of("userId", alice.id()))));
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Future<MvcResult> first = executor.submit(() -> performConcurrentEdit(
+                    ready, start, groupId, expenseId, alice.token(), requestBody));
+            Future<MvcResult> second = executor.submit(() -> performConcurrentEdit(
+                    ready, start, groupId, expenseId, alice.token(), requestBody));
+
+            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+
+            List<MvcResult> results = List.of(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS));
+            assertThat(results.stream().map(result -> result.getResponse().getStatus()))
+                    .containsExactlyInAnyOrder(200, 409);
+            MvcResult conflict = results.stream()
+                    .filter(result -> result.getResponse().getStatus() == 409)
+                    .findFirst()
+                    .orElseThrow();
+            assertThat(objectMapper.readTree(conflict.getResponse().getContentAsString())
+                    .get("code").asText()).isEqualTo("EXPENSE_VERSION_CONFLICT");
+        } finally {
+            executor.shutdownNow();
+            assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
     void nonMemberCannotReadOrWriteAnotherGroupsExpenses() throws Exception {
         TestUser alice = register("Alice", uniqueEmail(), "password-alice");
         TestUser bob = register("Bob", uniqueEmail(), "password-bob");
@@ -318,6 +446,24 @@ class SpliteaseBackendApplicationTests {
         return objectMapper.writeValueAsString(value);
     }
 
+    private MvcResult performConcurrentEdit(
+            CountDownLatch ready,
+            CountDownLatch start,
+            long groupId,
+            long expenseId,
+            String token,
+            String requestBody) throws Exception {
+        ready.countDown();
+        if (!start.await(10, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("Timed out waiting to start concurrent expense edit");
+        }
+        return mockMvc.perform(apiPut("/v1/groups/" + groupId + "/expenses/" + expenseId)
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andReturn();
+    }
+
     private static String uniqueEmail() {
         return "test-" + UUID.randomUUID() + "@example.com";
     }
@@ -328,6 +474,10 @@ class SpliteaseBackendApplicationTests {
 
     private static MockHttpServletRequestBuilder apiPost(String path) {
         return post("/api" + path).contextPath("/api").servletPath(path);
+    }
+
+    private static MockHttpServletRequestBuilder apiPut(String path) {
+        return put("/api" + path).contextPath("/api").servletPath(path);
     }
 
     private static MockHttpServletRequestBuilder apiGet(String path, String token) {

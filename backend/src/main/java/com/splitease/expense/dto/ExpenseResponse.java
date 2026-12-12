@@ -26,12 +26,24 @@ public class ExpenseResponse {
     private Creator createdBy;
     private List<ExpenseSplitResponse> splits;
     private Instant createdAt;
+    private Long version;
+    private Instant updatedAt;
+    private Updater updatedBy;
 
     @Data
     @Builder
     @NoArgsConstructor
     @AllArgsConstructor
     public static class Creator {
+        private Long id;
+        private String name;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class Updater {
         private Long id;
         private String name;
     }
