@@ -1,38 +1,224 @@
 # SplitEase
 
-SplitEase v2 is a group expense and settlement tracker. The active application is a Spring Boot API with a React web frontend.
-Suggested settlement transfers use a greedy min-cash-flow heuristic.
+SplitEase helps groups track shared expenses, understand balances, and settle up with fewer payments.
 
-## Stack
+## Badges
 
-- Backend: Java 21, Spring Boot 3.5, Spring Security, JPA, and MySQL
-- Frontend: React 19, TypeScript, Vite, and Tailwind CSS
+[![CI](https://github.com/vivekcode12345/splitease-expense-tracker/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/vivekcode12345/splitease-expense-tracker/actions/workflows/ci.yml)
+![Java 21](https://img.shields.io/badge/Java-21-blue)
+![Spring Boot 3.5](https://img.shields.io/badge/Spring%20Boot-3.5-brightgreen)
+![React 19](https://img.shields.io/badge/React-19-61DAFB)
+![MySQL 8](https://img.shields.io/badge/MySQL-8-4479A1)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-## Run locally
+## Key features
 
-Use a local MySQL server. From the repository root, copy `.env.example` to `.env` and set `JWT_SECRET` to a value of at least 32 UTF-8 bytes and `DB_PASSWORD` to your MySQL password. `DB_URL` and `DB_USERNAME` have local-development defaults.
+- Create groups and invite members with a code.
+- Track expenses split equally, by exact amount, or by percentage.
+- Review member balances and spending by category.
+- Record settlements and view payment history.
+- Generate fewer suggested payments with a greedy min-cash-flow heuristic.
+- Use JWT authentication for the REST API.
 
-Start the backend from a terminal:
+## Screenshots
+
+Add screenshots to `docs/screenshots/`:
+
+| Dashboard | Add expense | Settle up |
+| --- | --- | --- |
+| ![Dashboard screenshot](docs/screenshots/dashboard.png) | ![Add expense screenshot](docs/screenshots/add-expense.png) | ![Settle up screenshot](docs/screenshots/settle-up.png) |
+
+## Tech stack
+
+| Area | Technologies |
+| --- | --- |
+| Backend | Java 21, Spring Boot 3.5, Spring Security, Spring Data JPA |
+| Database | MySQL 8, Flyway migrations |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS |
+| API docs | springdoc-openapi, Swagger UI |
+| Testing | JUnit 5, Mockito, Testcontainers, Vitest, React Testing Library |
+| Build and CI | Maven Wrapper, npm, GitHub Actions, Docker Compose |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Browser[React frontend] -->|JSON over HTTP| API[REST API]
+    API --> Controllers[Spring MVC controllers]
+    Controllers --> Services[Business services]
+    Services --> Repositories[Spring Data repositories]
+    Repositories --> DB[(MySQL)]
+```
+
+## How debt simplification works
+
+Balances are netted so each member is represented as a single amount: positive means they are owed money, and negative means they owe money. The service repeatedly matches the largest remaining debtor with the largest remaining creditor, transfers the smaller outstanding amount, and puts any non-zero remainder back into its max-heap.
+
+This is a **greedy min-cash-flow heuristic**, not a guarantee of a globally optimal solution. For example, if Alice owes ₹700, Bob owes ₹300, Carol is owed ₹600, and Dan is owed ₹400, the suggestions are:
+
+1. Alice pays Carol ₹600.
+2. Bob pays Dan ₹300.
+3. Alice pays Dan ₹100.
+
+For `n` active balances, the heap matching takes `O(n log n)` time and `O(n)` auxiliary space. Computing the raw pairwise-debt baseline also takes `O(m)` time and space for `m` expense/settlement debt entries.
+
+## Data model
+
+```mermaid
+erDiagram
+    USERS {
+        bigint id PK
+        string name
+        string email UK
+        string password_hash
+    }
+    EXPENSE_GROUPS {
+        bigint id PK
+        string name
+        string invite_code UK
+        bigint created_by FK
+    }
+    GROUP_MEMBERS {
+        bigint id PK
+        bigint group_id FK
+        bigint user_id FK
+        string role
+    }
+    EXPENSES {
+        bigint id PK
+        bigint group_id FK
+        bigint paid_by FK
+        bigint created_by FK
+        decimal total_amount
+        string split_type
+    }
+    EXPENSE_SPLITS {
+        bigint id PK
+        bigint expense_id FK
+        bigint user_id FK
+        decimal owed_amount
+        decimal percentage
+    }
+    SETTLEMENTS {
+        bigint id PK
+        bigint group_id FK
+        bigint payer_id FK
+        bigint payee_id FK
+        decimal amount
+    }
+
+    USERS ||--o{ EXPENSE_GROUPS : creates
+    EXPENSE_GROUPS ||--o{ GROUP_MEMBERS : has
+    USERS ||--o{ GROUP_MEMBERS : joins
+    EXPENSE_GROUPS ||--o{ EXPENSES : contains
+    USERS ||--o{ EXPENSES : pays
+    USERS ||--o{ EXPENSES : creates
+    EXPENSES ||--|{ EXPENSE_SPLITS : has
+    USERS ||--o{ EXPENSE_SPLITS : owes
+    EXPENSE_GROUPS ||--o{ SETTLEMENTS : contains
+    USERS ||--o{ SETTLEMENTS : pays
+    USERS ||--o{ SETTLEMENTS : receives
+```
+
+## API overview
+
+All routes below are under the `/api` context path. Protected routes require `Authorization: Bearer <JWT>`.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `POST` | `/api/auth/register` | Register a user and return a JWT |
+| `POST` | `/api/auth/login` | Authenticate and return a JWT |
+| `GET` | `/api/auth/me` | Get the authenticated user |
+| `GET`, `POST` | `/api/v1/groups` | List the user's groups or create a group |
+| `POST` | `/api/v1/groups/join` | Join a group using an invite code |
+| `GET` | `/api/v1/groups/{groupId}` | Get group details and members |
+| `GET`, `POST` | `/api/v1/groups/{groupId}/expenses` | List or create expenses |
+| `DELETE` | `/api/v1/groups/{groupId}/expenses/{expenseId}` | Delete an expense as its creator or a group admin |
+| `GET` | `/api/v1/groups/{groupId}/balances` | Read member balances and category totals |
+| `GET` | `/api/v1/groups/{groupId}/balances/simplify` | Get simplified payment suggestions |
+| `GET`, `POST` | `/api/v1/groups/{groupId}/settlements` | List or record settlements |
+
+Swagger UI is available at [`http://localhost:8080/api/swagger-ui.html`](http://localhost:8080/api/swagger-ui.html) when the backend runs with the `dev` profile. API docs are disabled by default.
+
+## Run with Docker
+
+1. Create a root environment file: `cp .env.example .env`.
+2. Replace the example passwords and JWT secret in `.env`; keep `JWT_SECRET` at least 32 bytes.
+3. Start the stack: `docker compose up --build -d`.
+
+The frontend is served at `http://localhost`. The backend API is at `http://localhost:8080/api`.
+
+## Run locally without Docker
+
+Install Java 21, Node.js, npm, and MySQL 8. Start MySQL and create the `splitease_v2` database. Copy `.env.example` to `.env`, set your local database credentials, and change `DB_URL` from host `db` to `localhost`. Set a random `JWT_SECRET` of at least 32 bytes.
+
+Start the backend from the repository root:
 
 ```sh
 cd backend
 set -a
 . ../.env
 set +a
-./mvnw spring-boot:run
+SPRING_PROFILES_ACTIVE=dev ./mvnw spring-boot:run
 ```
 
-In another terminal, configure and start the frontend:
+In another terminal:
 
 ```sh
 cd frontend
 cp .env.example .env
-npm install
+npm ci
 npm run dev
 ```
 
-The frontend is served by Vite at `http://localhost:5173` and calls the backend at `http://localhost:8080/api` by default. Change `VITE_API_BASE_URL` in `frontend/.env` to use another API URL.
+The frontend development server runs at `http://localhost:5173`.
 
-## Legacy version
+## Running tests
 
-The original Core Java/JDBC implementation is archived in [legacy/core-java-v1/](legacy/core-java-v1/).
+Backend unit and integration tests plus the JaCoCo package coverage gate:
+
+```sh
+cd backend
+set -a
+. ../.env
+set +a
+./mvnw -B verify
+```
+
+The Testcontainers MySQL integration tests require Docker. Frontend checks:
+
+```sh
+cd frontend
+npm ci
+npm run lint
+npm test
+npm run build
+```
+
+## Project structure
+
+```text
+backend/                 Spring Boot API, migrations, and tests
+frontend/                React + TypeScript web application
+legacy/core-java-v1/     Archived Core Java/JDBC implementation
+scripts/                 Local helper scripts, including demo data seeding
+docs/screenshots/        Screenshot destinations
+docker-compose.yml       Local MySQL, backend, and frontend stack
+```
+
+## Security notes
+
+- Passwords are hashed with BCrypt (work factor 12); API access uses stateless JWT bearer tokens.
+- `JWT_SECRET` is required at startup and must be at least 32 bytes. Keep real secrets in an untracked `.env`, never in source control.
+- Request DTOs use Bean Validation, and group membership, settlement, and expense-delete permissions are checked by the backend.
+- Account recovery, email verification, multi-factor authentication, refresh-token rotation, and API rate limiting are not implemented.
+
+## Roadmap
+
+- Expense editing and account recovery.
+- Email verification and multi-factor authentication.
+- Deployment guidance and operational monitoring.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
