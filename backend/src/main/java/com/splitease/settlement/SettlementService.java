@@ -7,6 +7,7 @@ import com.splitease.group.ExpenseGroup;
 import com.splitease.group.ExpenseGroupRepository;
 import com.splitease.group.GroupMember;
 import com.splitease.group.GroupMemberRepository;
+import com.splitease.group.GroupRole;
 import com.splitease.settlement.dto.BalanceResponse;
 import com.splitease.settlement.dto.BalancesResponse;
 import com.splitease.settlement.dto.CategorySummaryResponse;
@@ -40,12 +41,18 @@ public class SettlementService {
     @Transactional
     public SettlementResponse createSettlement(Long groupId, Long currentUserId,
                                                CreateSettlementRequest request) {
+        if (request == null || request.getPayerId() == null || request.getPayeeId() == null) {
+            throw ApiException.badRequest("INVALID_SETTLEMENT", "Payer and payee are required");
+        }
+        if (request.getAmount() == null || request.getAmount().signum() <= 0) {
+            throw ApiException.badRequest("INVALID_SETTLEMENT_AMOUNT", "Settlement amount must be greater than zero");
+        }
+
         ExpenseGroup group = groupRepository.findById(groupId)
                 .orElseThrow(() -> ApiException.notFound("GROUP_NOT_FOUND", "Group not found"));
 
-        if (!groupMemberRepository.existsByGroupIdAndUserId(groupId, currentUserId)) {
-            throw ApiException.forbidden("NOT_MEMBER", "You are not a member of this group");
-        }
+        GroupMember actor = groupMemberRepository.findByGroupIdAndUserId(groupId, currentUserId)
+                .orElseThrow(() -> ApiException.forbidden("NOT_MEMBER", "You are not a member of this group"));
 
         if (request.getPayerId().equals(request.getPayeeId())) {
             throw ApiException.badRequest("SAME_USER", "Payer and payee must be different users");
@@ -57,6 +64,30 @@ public class SettlementService {
 
         if (!groupMemberRepository.existsByGroupIdAndUserId(groupId, request.getPayeeId())) {
             throw ApiException.badRequest("INVALID_PAYEE", "Payee is not a member of this group");
+        }
+
+        boolean isPayerOrPayee = currentUserId.equals(request.getPayerId())
+                || currentUserId.equals(request.getPayeeId());
+        if (!isPayerOrPayee && actor.getRole() != GroupRole.ADMIN) {
+            throw ApiException.forbidden("NOT_ALLOWED",
+                    "Only the payer, payee, or a group admin can record a settlement");
+        }
+
+        Map<Long, BigDecimal> balances = new HashMap<>();
+        for (BalanceResponse balance : getBalances(groupId, currentUserId).getMembers()) {
+            balances.put(balance.getUserId(), balance.getNetBalance());
+        }
+        BigDecimal payerBalance = balances.get(request.getPayerId());
+        BigDecimal payeeBalance = balances.get(request.getPayeeId());
+        if (payerBalance == null || payeeBalance == null
+                || payerBalance.signum() >= 0 || payeeBalance.signum() <= 0) {
+            throw ApiException.badRequest("NOTHING_OWED",
+                    "The payer must owe money and the payee must be owed money");
+        }
+        BigDecimal maxAmount = payerBalance.abs().min(payeeBalance);
+        if (request.getAmount().compareTo(maxAmount) > 0) {
+            throw ApiException.badRequest("OVERPAYMENT",
+                    "Settlement amount cannot exceed the payer's debt or the payee's credit");
         }
 
         User payer = userRepository.getReferenceById(request.getPayerId());
