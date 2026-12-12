@@ -39,6 +39,10 @@ Add screenshots to `docs/screenshots/`:
 | Testing | JUnit 5, Mockito, Testcontainers, Vitest, React Testing Library |
 | Build and CI | Maven Wrapper, npm, GitHub Actions, Docker Compose |
 
+## Project metrics
+
+Measured source, test, coverage, endpoint, migration, and benchmark results are documented in [docs/METRICS.md](docs/METRICS.md), with reproduction commands.
+
 ## Architecture
 
 ```mermaid
