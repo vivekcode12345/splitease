@@ -16,6 +16,11 @@ describe("getErrorMessage", () => {
     ["IDEMPOTENCY_IN_PROGRESS", "This request is still processing. Please retry shortly."],
     ["NOT_ALLOWED", "You don't have permission to perform this action."],
     ["NOT_MEMBER", "You must be a member of this group to perform this action."],
+    ["BALANCE_NOT_SETTLED", "Settle this member's balance before changing group membership."],
+    ["LAST_ADMIN", "The last group admin cannot leave, be removed, or be demoted."],
+    ["LAST_MEMBER", "The last member cannot leave this group."],
+    ["INVALID_QUERY_PARAM", "One or more filters are invalid. Review the search and try again."],
+    ["EXPORT_TOO_LARGE", "This export is too large. Narrow the filters and try again."],
   ])("maps %s to a friendly message", (code, message) => {
     expect(
       getErrorMessage({

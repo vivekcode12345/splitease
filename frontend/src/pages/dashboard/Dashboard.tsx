@@ -7,12 +7,15 @@ import { OverviewTab } from "./OverviewTab";
 import { ExpensesTab } from "./ExpensesTab";
 import { SettleTab } from "./SettleTab";
 import { SettlementsTab } from "./SettlementsTab";
+import { MembersTab } from "./MembersTab";
+import { ActivityTab } from "./ActivityTab";
 import { CreateGroupModal } from "../../components/groups/CreateGroupModal";
 import { JoinGroupModal } from "../../components/groups/JoinGroupModal";
 import { AddExpenseModal } from "../../components/expenses/AddExpenseModal";
 import { Button } from "../../components/ui/Button";
 import {
   ArrowLeftRight,
+  Activity,
   Check,
   Copy,
   History,
@@ -20,16 +23,19 @@ import {
   PanelLeft,
   Plus,
   ReceiptText,
+  Users,
 } from "lucide-react";
 import { Toast } from "../../components/ui/Toast";
 
-type Tab = "overview" | "expenses" | "settle" | "settlements";
+type Tab = "overview" | "expenses" | "settle" | "settlements" | "members" | "activity";
 
 const tabs: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "expenses", label: "Expenses", icon: ReceiptText },
   { id: "settle", label: "Smart Settle", icon: ArrowLeftRight },
   { id: "settlements", label: "Settlements", icon: History },
+  { id: "members", label: "Members", icon: Users },
+  { id: "activity", label: "Activity", icon: Activity },
 ];
 
 const Dashboard: React.FC = () => {
@@ -298,27 +304,50 @@ const Dashboard: React.FC = () => {
             </div>
           ) : (
             <>
-              {activeTab === "overview" && (
+              <div hidden={activeTab !== "overview"}>
                 <OverviewTab
                   groupId={activeGroup.id}
                   currentUserId={user.id}
                   refreshKey={refreshKey}
                 />
-              )}
-              {activeTab === "expenses" && (
+              </div>
+              <div hidden={activeTab !== "expenses"}>
                 <ExpensesTab
+                  key={activeGroup.id}
                   groupId={activeGroup.id}
                   refreshKey={refreshKey}
                   currentUserId={user.id}
                   userRole={activeGroup.userRole}
                 />
-              )}
-              {activeTab === "settle" && (
+              </div>
+              <div hidden={activeTab !== "settle"}>
                 <SettleTab groupId={activeGroup.id} refreshKey={refreshKey} />
-              )}
-              {activeTab === "settlements" && (
-                <SettlementsTab groupId={activeGroup.id} />
-              )}
+              </div>
+              <div hidden={activeTab !== "settlements"}>
+                <SettlementsTab key={activeGroup.id} groupId={activeGroup.id} />
+              </div>
+              <div hidden={activeTab !== "members"}>
+                <MembersTab
+                  key={activeGroup.id}
+                  groupId={activeGroup.id}
+                  currentUserId={user.id}
+                  userRole={activeGroup.userRole}
+                  onLeaveGroup={() => {
+                    setGroups((previous) =>
+                      previous.filter((group) => group.id !== activeGroup.id),
+                    );
+                    setActiveGroup(null);
+                    setActiveTab("overview");
+                    setToast({
+                      message: "You left the group.",
+                      type: "success",
+                    });
+                  }}
+                />
+              </div>
+              <div hidden={activeTab !== "activity"}>
+                <ActivityTab key={activeGroup.id} groupId={activeGroup.id} />
+              </div>
             </>
           )}
         </main>

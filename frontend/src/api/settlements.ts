@@ -1,8 +1,11 @@
 import axios, { AxiosError } from "./client";
+import type { PageEnvelope, SettlementResponse } from "../types";
 
 export const settlementsApi = {
-  list: async (groupId: number): Promise<any> => {
-    const res = await axios.get(`/v1/groups/${groupId}/settlements`);
+  list: async (groupId: number, page: number, size = 20): Promise<PageEnvelope<SettlementResponse>> => {
+    const res = await axios.get(`/v1/groups/${groupId}/settlements`, {
+      params: { page, size },
+    });
     return res.data;
   },
 

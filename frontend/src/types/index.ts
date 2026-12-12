@@ -106,6 +106,27 @@ export type UpdateExpenseRequest = CreateExpenseRequest & {
     version: number;
 };
 
+export interface PageEnvelope<T> {
+    content: T[];
+    page: number;
+    size: number;
+    totalElements: number;
+    totalPages: number;
+}
+
+export interface ExpenseFilters {
+    page?: number;
+    size?: number;
+    sort?: string;
+    q?: string;
+    category?: string;
+    paidBy?: number;
+    from?: string;
+    to?: string;
+    minAmount?: number;
+    maxAmount?: number;
+}
+
 // ========== Settlement Types ==========
 export interface SettlementResponse {
     id: number;
@@ -116,6 +137,19 @@ export interface SettlementResponse {
     amount: string;
     notes: string | null;
     settledAt: string;
+}
+
+export interface ActivityResponse {
+    id: number;
+    type: string;
+    entityType: string;
+    entityId: number;
+    summary: string;
+    actor: {
+        id: number;
+        name: string;
+    };
+    createdAt: string;
 }
 
 export interface CreateSettlementRequest {

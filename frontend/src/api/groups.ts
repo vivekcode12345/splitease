@@ -21,5 +21,21 @@ export const groupsApi = {
     const res = await axios.get(`/v1/groups/${groupId}`);
     return res.data;
   },
+
+  leave: async (groupId: number): Promise<void> => {
+    await axios.delete(`/v1/groups/${groupId}/members/me`);
+  },
+
+  removeMember: async (groupId: number, userId: number): Promise<void> => {
+    await axios.delete(`/v1/groups/${groupId}/members/${userId}`);
+  },
+
+  updateMemberRole: async (
+    groupId: number,
+    userId: number,
+    role: "ADMIN" | "MEMBER",
+  ): Promise<void> => {
+    await axios.put(`/v1/groups/${groupId}/members/${userId}/role`, { role });
+  },
 };
 export type { AxiosError };
