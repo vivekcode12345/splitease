@@ -1,5 +1,13 @@
+node_modules/
+dist/
+target/
 bin/
 *.class
-.DS_Store
-target/
+.env
+.env.*
+!.env.example
+!**/.env.example
 *.log
+.DS_Store
+.idea/
+.vscode/
