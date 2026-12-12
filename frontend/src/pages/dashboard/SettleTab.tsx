@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import { Toast } from '../../components/ui/Toast';
 import { Send, RefreshCw } from 'lucide-react';
+import { getErrorMessage } from '../../api/getErrorMessage';
 
 interface SettleTabProps {
     groupId: number;
@@ -43,7 +44,7 @@ const SettleTab: React.FC<SettleTabProps> = ({ groupId, refreshKey }) => {
             .catch((err: unknown) => {
                 if (active) {
                     setToast({
-                        message: err instanceof Error ? err.message : 'Failed to load balances',
+                        message: getErrorMessage(err),
                         type: 'error',
                     });
                 }
@@ -81,8 +82,8 @@ const SettleTab: React.FC<SettleTabProps> = ({ groupId, refreshKey }) => {
             closeSettleModal();
             setToast({ message: 'Settlement recorded!', type: 'success' });
             setReloadKey((key) => key + 1);
-        } catch (err: any) {
-            setToast({ message: err.message || 'Failed to record settlement', type: 'error' });
+        } catch (err: unknown) {
+            setToast({ message: getErrorMessage(err), type: 'error' });
         } finally {
             setActionLoading(false);
         }

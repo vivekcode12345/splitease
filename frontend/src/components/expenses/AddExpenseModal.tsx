@@ -6,6 +6,7 @@ import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { Toast } from '../ui/Toast';
+import { getErrorMessage } from '../../api/getErrorMessage';
 
 interface AddExpenseModalProps {
     isOpen: boolean;
@@ -81,7 +82,7 @@ const AddExpenseForm: React.FC<Omit<AddExpenseModalProps, 'isOpen'>> = ({
             } catch (error) {
                 if (active) {
                     setToast({
-                        message: error instanceof Error ? error.message : 'Failed to load group members',
+                        message: getErrorMessage(error),
                         type: 'error',
                     });
                 }
@@ -188,9 +189,9 @@ const AddExpenseForm: React.FC<Omit<AddExpenseModalProps, 'isOpen'>> = ({
 
             await expensesApi.create(groupId, request);
             onSuccess();
-        } catch (error) {
+        } catch (error: unknown) {
             setToast({
-                message: error instanceof Error ? error.message : 'Failed to create expense',
+                message: getErrorMessage(error),
                 type: 'error',
             });
         } finally {

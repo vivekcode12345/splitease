@@ -1,17 +1,20 @@
 import * as React from 'react';
 import { expensesApi } from '../../api/expenses';
-import type { ExpenseResponse } from '../../types';
+import type { ExpenseResponse, GroupRole } from '../../types';
 import { Button } from '../../components/ui/Button';
 import { Toast } from '../../components/ui/Toast';
 import { Plus, ChevronDown, ChevronRight } from 'lucide-react';
 import { AddExpenseModal } from '../../components/expenses/AddExpenseModal';
+import { getErrorMessage } from '../../api/getErrorMessage';
 
 interface ExpensesTabProps {
     groupId: number;
     refreshKey: number;
+    currentUserId: number;
+    userRole: GroupRole;
 }
 
-const ExpensesTab: React.FC<ExpensesTabProps> = ({ groupId, refreshKey }) => {
+const ExpensesTab: React.FC<ExpensesTabProps> = ({ groupId, refreshKey, currentUserId, userRole }) => {
     const [expenses, setExpenses] = React.useState<ExpenseResponse[]>([]);
     const [modalOpen, setModalOpen] = React.useState(false);
     const [reloadKey, setReloadKey] = React.useState(0);
@@ -30,7 +33,7 @@ const ExpensesTab: React.FC<ExpensesTabProps> = ({ groupId, refreshKey }) => {
             .catch((err: unknown) => {
                 if (active) {
                     setToast({
-                        message: err instanceof Error ? err.message : 'Failed to load expenses',
+                        message: getErrorMessage(err),
                         type: 'error',
                     });
                 }
@@ -49,8 +52,8 @@ const ExpensesTab: React.FC<ExpensesTabProps> = ({ groupId, refreshKey }) => {
             await expensesApi.delete(groupId, expenseId);
             setToast({ message: 'Expense deleted', type: 'success' });
             setReloadKey((key) => key + 1);
-        } catch (err: any) {
-            setToast({ message: err.message || 'Failed to delete', type: 'error' });
+        } catch (err: unknown) {
+            setToast({ message: getErrorMessage(err), type: 'error' });
         }
     };
 
@@ -102,6 +105,7 @@ const ExpensesTab: React.FC<ExpensesTabProps> = ({ groupId, refreshKey }) => {
                                                 <p className="mt-1 text-xs text-muted">
                                                     Paid by {exp.paidByName} · {new Date(exp.createdAt).toLocaleDateString()}
                                                 </p>
+                                                <p className="mt-1 text-xs text-muted">Added by {exp.createdBy.name}</p>
                                             </div>
                                         </div>
                                         {expandedExpense === exp.id && (
@@ -132,9 +136,11 @@ const ExpensesTab: React.FC<ExpensesTabProps> = ({ groupId, refreshKey }) => {
                                         ₹{parseFloat(exp.totalAmount).toLocaleString()}
                                     </td>
                                     <td className="px-6 py-4 text-right">
-                                        <Button variant="destructive" size="sm" onClick={() => handleDelete(exp.id)}>
-                                            Delete
-                                        </Button>
+                                        {(exp.createdBy.id === currentUserId || userRole === 'ADMIN') && (
+                                            <Button variant="destructive" size="sm" onClick={() => handleDelete(exp.id)}>
+                                                Delete
+                                            </Button>
+                                        )}
                                     </td>
                                 </tr>
                             ))}

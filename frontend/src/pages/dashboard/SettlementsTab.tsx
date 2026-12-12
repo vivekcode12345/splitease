@@ -2,6 +2,7 @@ import * as React from 'react';
 import { settlementsApi } from '../../api/settlements';
 import type { SettlementResponse } from '../../types';
 import { Toast } from '../../components/ui/Toast';
+import { getErrorMessage } from '../../api/getErrorMessage';
 
 interface SettlementsTabProps {
     groupId: number;
@@ -22,7 +23,7 @@ const SettlementsTab: React.FC<SettlementsTabProps> = ({ groupId }) => {
             .catch((err: unknown) => {
                 if (active) {
                     setToast({
-                        message: err instanceof Error ? err.message : 'Failed to load settlements',
+                        message: getErrorMessage(err),
                         type: 'error',
                     });
                 }

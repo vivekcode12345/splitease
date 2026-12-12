@@ -306,7 +306,12 @@ const Dashboard: React.FC = () => {
                 />
               )}
               {activeTab === "expenses" && (
-                <ExpensesTab groupId={activeGroup.id} refreshKey={refreshKey} />
+                <ExpensesTab
+                  groupId={activeGroup.id}
+                  refreshKey={refreshKey}
+                  currentUserId={user.id}
+                  userRole={activeGroup.userRole}
+                />
               )}
               {activeTab === "settle" && (
                 <SettleTab groupId={activeGroup.id} refreshKey={refreshKey} />
