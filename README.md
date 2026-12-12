@@ -24,7 +24,7 @@ SplitEase helps groups track shared expenses, understand balances, and settle up
 - Review a per-group activity feed recording expense, settlement, and membership events.
 - Generate fewer suggested payments with a greedy min-cash-flow heuristic.
 - Serialize money writes within each group and prevent duplicate POST submissions with optional UUID idempotency keys.
-- Use JWT authentication for the REST API.
+- Use JWT authentication for the REST API: a 15-minute access token kept in browser memory, renewed by a rotating refresh token in an `httpOnly` cookie.
 
 ## Screenshots
 
@@ -137,6 +137,16 @@ erDiagram
         string summary
         timestamp created_at
     }
+    REFRESH_TOKENS {
+        bigint id PK
+        bigint user_id FK
+        string family_id
+        string token_hash
+        timestamp created_at
+        timestamp expires_at
+        timestamp revoked_at
+        bigint replaced_by_id
+    }
 
     USERS ||--o{ EXPENSE_GROUPS : creates
     EXPENSE_GROUPS ||--o{ GROUP_MEMBERS : has
@@ -153,6 +163,7 @@ erDiagram
     USERS ||--o{ IDEMPOTENCY_KEYS : owns
     EXPENSE_GROUPS ||--o{ ACTIVITY_LOG : records
     USERS ||--o{ ACTIVITY_LOG : acts
+    USERS ||--o{ REFRESH_TOKENS : owns
 ```
 
 ## API overview
@@ -161,8 +172,12 @@ All routes below are under the `/api` context path. Protected routes require `Au
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `POST` | `/api/auth/register` | Register a user and return a JWT |
-| `POST` | `/api/auth/login` | Authenticate and return a JWT |
+| `POST` | `/api/auth/register` | Register (password min. 10 characters), return a 15-minute access token, and set the refresh-token cookie |
+| `POST` | `/api/auth/login` | Authenticate, return an access token, and set the refresh-token cookie |
+| `POST` | `/api/auth/refresh` | Rotate the refresh-token cookie (`X-Requested-With: splitease` + JSON required) and return a new access token; reuse after the 10s grace window revokes the token family (`401 TOKEN_REUSE_DETECTED`) |
+| `POST` | `/api/auth/logout` | Revoke the current token family and clear the cookie |
+| `POST` | `/api/auth/logout-all` | Authenticated: revoke every token family for the user |
+| `POST` | `/api/auth/change-password` | Authenticated: change password (current password required, min. 10 characters) and revoke all sessions |
 | `GET` | `/api/auth/me` | Get the authenticated user |
 | `GET`, `POST` | `/api/v1/groups` | List the user's groups or create a group |
 | `POST` | `/api/v1/groups/join` | Join a group using an invite code |
@@ -251,13 +266,15 @@ docker-compose.yml       Local MySQL, backend, and frontend stack
 
 ## Security notes
 
-- Passwords are hashed with BCrypt (work factor 12); API access uses stateless JWT bearer tokens.
+- Passwords are hashed with BCrypt (work factor 12); registration and password changes require at least 10 characters. API access uses stateless JWT bearer tokens with a 15-minute lifetime; the access token is kept only in browser memory, never in `localStorage`.
+- Sessions are renewed with rotating refresh tokens: login/register set an `httpOnly`, `SameSite=Lax` cookie (`Path=/api/auth`, `Secure` controlled by `app.security.cookie-secure`, default true) holding a 7-day token whose SHA-256 hash is stored server-side. Each refresh revokes and links the presented token; reuse after a 10-second grace window revokes the whole token family (`TOKEN_REUSE_DETECTED`) while parallel tabs get `409 REFRESH_IN_PROGRESS`. Cookie-based `/auth/refresh` and `/auth/logout` additionally require `X-Requested-With: splitease` and a JSON content type (`403 CSRF_CHECK_FAILED` otherwise). The frontend calls the same-origin `/api` path (Vite proxy in development, nginx proxy in Docker), so the cookie stays first-party. See [ADR 0003](docs/adr/0003-token-strategy.md).
+- API responses carry `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and a `default-src 'none'` CSP (Swagger UI excepted when docs are enabled); `/auth/**` responses add `Cache-Control: no-store`, and `Strict-Transport-Security` is emitted only when `app.security.cookie-secure=true`.
 - `JWT_SECRET` is required at startup and must be at least 32 bytes. Keep real secrets in an untracked `.env`, never in source control.
 - Request DTOs use Bean Validation, and group membership, settlement, expense-edit, and expense-delete permissions are checked by the backend.
-- Failed login and registration attempts are rate-limited in process memory by IP and email. This is single-instance protection only; counters reset on restart and are not shared across instances. Forwarded IP headers are ignored unless `app.security.trust-forwarded-headers=true` is explicitly enabled.
+- Failed login, registration, and refresh attempts are rate-limited in process memory by IP (refresh: 30 failures/minute/IP; login/register: 5 failures/15 minutes by IP and email). This is single-instance protection only; counters reset on restart and are not shared across instances. Forwarded IP headers are ignored unless `app.security.trust-forwarded-headers=true` is explicitly enabled.
 - Expense and settlement writes use a pessimistic lock on the group row. Writes within one group are serialized; separate groups remain independent. Lock contention is reported as `503 GROUP_BUSY`.
 - Expense and settlement POSTs accept an optional UUID `Idempotency-Key`. Matching retries replay the saved response; keys older than 24 hours are cleaned up hourly. Reusing a key with a different body returns `422 IDEMPOTENCY_KEY_REUSED`. A request racing its first submission may receive `409 IDEMPOTENCY_IN_PROGRESS`.
-- Account recovery, email verification, multi-factor authentication, and refresh-token rotation are not implemented.
+- Account recovery, email verification, and multi-factor authentication are not implemented. Access tokens cannot be revoked before their 15-minute expiry; logout and password changes take effect at the next refresh.
 - Member removal requires a settled balance (within 0.01); the last admin cannot leave, be removed, or be demoted while other members remain, and the last member cannot leave. Groups cannot be deleted. Removed members' historical expenses and settlements stay visible, but editing an expense to include a removed user returns `400 INVALID_PARTICIPANT`. See [ADR 0002](docs/adr/0002-member-lifecycle-and-activity-log.md).
 - Activity entries are written in the same transaction as the business change and contain server-generated summaries without email addresses. CSV export is streamed in chunks, capped at 10,000 rows (`422 EXPORT_TOO_LARGE`), and neutralizes cells starting with `=`, `+`, `-`, `@`, tab, or carriage return.
 

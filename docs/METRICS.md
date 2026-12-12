@@ -10,14 +10,14 @@ from the active backend.
 
 | Metric | Measured value |
 | --- | ---: |
-| Java production source, total | 5,449 lines |
-| Active backend Java source | 4,399 lines |
+| Java production source, total | 5,981 lines |
+| Active backend Java source | 4,931 lines |
 | Archived legacy Java source | 1,050 lines |
-| TypeScript/TSX production source | 3,519 lines |
-| REST endpoint operations | 20 |
-| Backend tests | 83 passed, 0 skipped |
-| Frontend tests | 38 passed |
-| Flyway migrations | 7 |
+| TypeScript/TSX production source | 3,821 lines |
+| REST endpoint operations | 24 |
+| Backend tests | 105 passed, 0 skipped |
+| Frontend tests | 59 passed |
+| Flyway migrations | 8 |
 | SQL statements for one page of 20 expenses with 5 splits each | 5 (Hibernate Statistics; asserted ≤ 8) |
 
 These are physical line counts from tracked files. The Java commands exclude
@@ -70,20 +70,20 @@ are included so the values can be checked directly.
 | Package | Covered / total lines | Line coverage |
 | --- | ---: | ---: |
 | `com.splitease` | 1 / 3 | 33.33% |
-| `com.splitease.activity` | 38 / 38 | 100.00% |
-| `com.splitease.auth` | 16 / 18 | 88.88% |
+| `com.splitease.activity` | 39 / 39 | 100.00% |
+| `com.splitease.auth` | 92 / 99 | 92.92% |
 | `com.splitease.auth.dto` | 9 / 9 | 100.00% |
 | `com.splitease.common.dto` | 25 / 33 | 75.75% |
-| `com.splitease.common.exception` | 132 / 135 | 97.77% |
-| `com.splitease.common.idempotency` | 63 / 84 | 75.00% |
+| `com.splitease.common.exception` | 134 / 136 | 98.52% |
+| `com.splitease.common.idempotency` | 63 / 80 | 78.75% |
 | `com.splitease.config` | 11 / 11 | 100.00% |
-| `com.splitease.expense` | 415 / 427 | 97.18% |
-| `com.splitease.group` | 136 / 137 | 99.27% |
+| `com.splitease.expense` | 395 / 407 | 97.05% |
+| `com.splitease.group` | 130 / 131 | 99.23% |
 | `com.splitease.group.dto` | 37 / 37 | 100.00% |
-| `com.splitease.security` | 157 / 184 | 85.32% |
-| `com.splitease.settlement` | 200 / 228 | 87.71% |
+| `com.splitease.security` | 264 / 295 | 89.49% |
+| `com.splitease.settlement` | 195 / 223 | 87.44% |
 | `com.splitease.user` | 7 / 7 | 100.00% |
-| **Overall** | **1,247 / 1,351** | **92.30%** |
+| **Overall** | **1,402 / 1,510** | **92.84%** |
 
 Reproduce the package and overall line percentages with:
 

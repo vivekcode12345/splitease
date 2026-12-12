@@ -4,6 +4,23 @@ All notable changes to SplitEase are documented here.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-12
+
+### Added
+
+- Rotating refresh tokens: login/register set a 7-day `httpOnly` refresh-token cookie (`Path=/api/auth`, `SameSite=Lax`, `Secure` behind `app.security.cookie-secure`), with only SHA-256 hashes stored server-side (V8).
+- `POST /auth/refresh` rotation with token-family reuse detection (`401 TOKEN_REUSE_DETECTED`) and a 10-second grace window (`409 REFRESH_IN_PROGRESS`), serialized so parallel refreshes mint only one successor.
+- `POST /auth/logout`, `POST /auth/logout-all`, and authenticated `POST /auth/change-password` (revokes all sessions).
+- CSRF defence for cookie endpoints: `X-Requested-With: splitease` plus a JSON content type, otherwise `403 CSRF_CHECK_FAILED`; refresh failures are rate-limited (30/minute/IP).
+- Security headers: API `nosniff`/`DENY`/`no-referrer`/CSP `default-src 'none'`, `no-store` on `/auth/**`, conditional HSTS, and a strict CSP on the frontend nginx content.
+- Frontend Settings tab with change-password form and "Log out of all devices"; single-flight refresh with one retry of the original request after a 401.
+
+### Changed
+
+- **Breaking:** Access-token lifetime drops from 24 hours to 15 minutes, and the frontend keeps the access token only in memory — it is no longer stored in `localStorage` (legacy keys are deleted on load). The auth JSON response shape is unchanged; the refresh token arrives as a cookie.
+- **Breaking:** Registration (and password change) require a minimum password length of 10 characters (was 8).
+- The frontend now calls the same-origin `/api` path by default (Vite dev proxy, nginx proxy in Docker); `VITE_API_BASE_URL` remains an optional override.
+
 ## [1.1.0] - 2026-12-12
 
 ### Added
