@@ -20,7 +20,6 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/auth")
 @RequiredArgsConstructor
-@SuppressWarnings("null")
 public class AuthController {
 
     private final AuthenticationManager authenticationManager;

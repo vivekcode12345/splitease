@@ -27,7 +27,6 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
-@SuppressWarnings("null")
 public class SettlementService {
 
     private final SettlementRepository settlementRepository;

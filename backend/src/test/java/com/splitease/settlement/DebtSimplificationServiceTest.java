@@ -11,7 +11,6 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SuppressWarnings("null")
 class DebtSimplificationServiceTest {
 
     private final DebtSimplificationService service = new DebtSimplificationService();

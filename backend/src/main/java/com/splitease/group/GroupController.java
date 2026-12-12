@@ -19,7 +19,6 @@ import java.util.List;
 @RestController
 @RequestMapping("/v1/groups")
 @RequiredArgsConstructor
-@SuppressWarnings("null")
 public class GroupController {
 
     private final ExpenseGroupRepository groupRepository;
