@@ -1,18 +1,21 @@
 import * as React from 'react';
 import { expensesApi } from '../../api/expenses';
 import { groupsApi } from '../../api/groups';
-import type { CreateExpenseRequest, SplitType } from '../../types';
+import type { CreateExpenseRequest, ExpenseResponse, SplitType } from '../../types';
 import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { Toast } from '../ui/Toast';
-import { getErrorMessage } from '../../api/getErrorMessage';
+import { getErrorCode, getErrorMessage } from '../../api/getErrorMessage';
+import { usePendingIdempotencyKey } from '../../hooks/usePendingIdempotencyKey';
 
 interface AddExpenseModalProps {
     isOpen: boolean;
     onClose: () => void;
     groupId: number;
     onSuccess: () => void;
+    expense?: ExpenseResponse;
+    onReload?: () => void;
 }
 
 const SplitTypeLabels: Record<SplitType, string> = {
@@ -26,15 +29,19 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
     onClose,
     groupId,
     onSuccess,
+    expense,
+    onReload,
 }) => {
     return (
-        <Modal isOpen={isOpen} onClose={onClose} title="Add Expense">
+        <Modal isOpen={isOpen} onClose={onClose} title={expense ? 'Edit Expense' : 'Add Expense'}>
             {isOpen && (
                 <AddExpenseForm
-                    key={groupId}
+                    key={expense ? `${groupId}:edit:${expense.id}:${expense.version}` : `${groupId}:new`}
                     onClose={onClose}
                     groupId={groupId}
                     onSuccess={onSuccess}
+                    expense={expense}
+                    onReload={onReload}
                 />
             )}
         </Modal>
@@ -45,21 +52,35 @@ const AddExpenseForm: React.FC<Omit<AddExpenseModalProps, 'isOpen'>> = ({
     onClose,
     groupId,
     onSuccess,
+    expense,
+    onReload,
 }) => {
-    const [splitType, setSplitType] = React.useState<SplitType>('EQUAL');
-    const [selectedParticipants, setSelectedParticipants] = React.useState<Set<number>>(new Set());
-    const [splitValues, setSplitValues] = React.useState<Record<number, string>>({});
-    const [form, setForm] = React.useState({
-        description: '',
-        totalAmount: '',
-        category: 'Food',
-        paidBy: 0,
-    });
+    const [splitType, setSplitType] = React.useState<SplitType>(expense?.splitType ?? 'EQUAL');
+    const [selectedParticipants, setSelectedParticipants] = React.useState<Set<number>>(
+        () => new Set(expense?.splits.map((split) => split.userId) ?? []),
+    );
+    const [splitValues, setSplitValues] = React.useState<Record<number, string>>(() =>
+        Object.fromEntries((expense?.splits ?? []).map((split) => [
+            split.userId,
+            expense?.splitType === 'EXACT' ? split.owedAmount : split.percentage ?? '0',
+        ])),
+    );
+    const [form, setForm] = React.useState(() => ({
+        description: expense?.description ?? '',
+        totalAmount: expense?.totalAmount ?? '',
+        category: expense?.category ?? 'Food',
+        paidBy: expense?.paidBy ?? 0,
+    }));
     const [errors, setErrors] = React.useState<Record<string, string>>({});
     const [loading, setLoading] = React.useState(false);
     const [loadingMembers, setLoadingMembers] = React.useState(true);
     const [members, setMembers] = React.useState<{ id: number; name: string }[]>([]);
-    const [toast, setToast] = React.useState<{ message: string; type: 'error' | 'success' } | null>(null);
+    const [toast, setToast] = React.useState<{
+        message: string;
+        type: 'error' | 'success';
+        action?: { label: string; onClick: () => void };
+    } | null>(null);
+    const pendingIdempotencyKey = usePendingIdempotencyKey();
 
     React.useEffect(() => {
         let active = true;
@@ -73,11 +94,22 @@ const AddExpenseForm: React.FC<Omit<AddExpenseModalProps, 'isOpen'>> = ({
                 if (!active) return;
 
                 setMembers(loadedMembers);
-                setSelectedParticipants(new Set(loadedMembers.map((member) => member.id)));
-                setSplitValues(Object.fromEntries(loadedMembers.map((member) => [member.id, '0'])));
+                const participantIds = expense
+                    ? expense.splits.map((split) => split.userId)
+                    : loadedMembers.map((member) => member.id);
+                setSelectedParticipants(new Set(participantIds));
+                setSplitValues(Object.fromEntries(loadedMembers.map((member) => {
+                    const split = expense?.splits.find((item) => item.userId === member.id);
+                    const value = expense?.splitType === 'EXACT'
+                        ? split?.owedAmount
+                        : expense?.splitType === 'PERCENTAGE'
+                            ? split?.percentage
+                            : null;
+                    return [member.id, value ?? '0'];
+                })));
                 setForm((current) => ({
                     ...current,
-                    paidBy: loadedMembers[0]?.id ?? 0,
+                    paidBy: expense?.paidBy ?? loadedMembers[0]?.id ?? 0,
                 }));
             } catch (error) {
                 if (active) {
@@ -95,7 +127,7 @@ const AddExpenseForm: React.FC<Omit<AddExpenseModalProps, 'isOpen'>> = ({
         return () => {
             active = false;
         };
-    }, [groupId]);
+    }, [groupId, expense]);
 
     const handleSplitTypeChange = (type: SplitType) => {
         setSplitType(type);
@@ -187,12 +219,36 @@ const AddExpenseForm: React.FC<Omit<AddExpenseModalProps, 'isOpen'>> = ({
                 splits,
             };
 
-            await expensesApi.create(groupId, request);
+            if (expense) {
+                await expensesApi.update(groupId, expense.id, {
+                    ...request,
+                    version: expense.version,
+                });
+            } else {
+                await expensesApi.create(
+                    groupId,
+                    request,
+                    pendingIdempotencyKey.keyFor(request),
+                );
+            }
+            pendingIdempotencyKey.clear();
             onSuccess();
         } catch (error: unknown) {
             setToast({
                 message: getErrorMessage(error),
                 type: 'error',
+                ...(expense && getErrorCode(error) === 'EXPENSE_VERSION_CONFLICT'
+                    ? {
+                        action: {
+                            label: 'Reload',
+                            onClick: () => {
+                                pendingIdempotencyKey.clear();
+                                onClose();
+                                onReload?.();
+                            },
+                        },
+                    }
+                    : {}),
             });
         } finally {
             setLoading(false);
@@ -206,6 +262,7 @@ const AddExpenseForm: React.FC<Omit<AddExpenseModalProps, 'isOpen'>> = ({
                     message={toast.message}
                     type={toast.type}
                     onClose={() => setToast(null)}
+                    action={toast.action}
                 />
             )}
             <form onSubmit={handleSubmit} className="space-y-3">
@@ -327,7 +384,7 @@ const AddExpenseForm: React.FC<Omit<AddExpenseModalProps, 'isOpen'>> = ({
                         variant="default"
                         disabled={loading || loadingMembers || members.length === 0}
                     >
-                        {loading ? 'Saving...' : 'Create Expense'}
+                        {loading ? 'Saving...' : expense ? 'Save Changes' : 'Create Expense'}
                     </Button>
                 </div>
             </form>

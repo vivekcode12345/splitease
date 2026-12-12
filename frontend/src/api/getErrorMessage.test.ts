@@ -10,6 +10,10 @@ describe("getErrorMessage", () => {
     ["NOTHING_OWED", "There is no outstanding balance for this settlement."],
     ["OVERPAYMENT", "The settlement amount exceeds the outstanding balance."],
     ["TOO_MANY_ATTEMPTS", "Too many failed sign-in attempts. Please wait before trying again."],
+    ["EXPENSE_VERSION_CONFLICT", "This expense changed elsewhere. Reload the expense list before editing again."],
+    ["GROUP_BUSY", "This group is processing another update. Please retry shortly."],
+    ["IDEMPOTENCY_KEY_REUSED", "This submission key was already used with different details. Review the request and try again."],
+    ["IDEMPOTENCY_IN_PROGRESS", "This request is still processing. Please retry shortly."],
     ["NOT_ALLOWED", "You don't have permission to perform this action."],
     ["NOT_MEMBER", "You must be a member of this group to perform this action."],
   ])("maps %s to a friendly message", (code, message) => {

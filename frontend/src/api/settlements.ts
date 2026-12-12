@@ -6,13 +6,19 @@ export const settlementsApi = {
     return res.data;
   },
 
-  create: async (groupId: number, data: {
-    payerId: number;
-    payeeId: number;
-    amount: number;
-    notes?: string;
-  }) => {
-    const res = await axios.post(`/v1/groups/${groupId}/settlements`, data);
+  create: async (
+    groupId: number,
+    data: {
+      payerId: number;
+      payeeId: number;
+      amount: number;
+      notes?: string;
+    },
+    idempotencyKey: string,
+  ) => {
+    const res = await axios.post(`/v1/groups/${groupId}/settlements`, data, {
+      headers: { "Idempotency-Key": idempotencyKey },
+    });
     return res.data;
   },
 

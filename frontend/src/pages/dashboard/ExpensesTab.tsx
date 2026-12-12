@@ -17,6 +17,7 @@ interface ExpensesTabProps {
 const ExpensesTab: React.FC<ExpensesTabProps> = ({ groupId, refreshKey, currentUserId, userRole }) => {
     const [expenses, setExpenses] = React.useState<ExpenseResponse[]>([]);
     const [modalOpen, setModalOpen] = React.useState(false);
+    const [editingExpense, setEditingExpense] = React.useState<ExpenseResponse | null>(null);
     const [reloadKey, setReloadKey] = React.useState(0);
     const [loadedKey, setLoadedKey] = React.useState<string | null>(null);
     const [expandedExpense, setExpandedExpense] = React.useState<number | null>(null);
@@ -137,9 +138,22 @@ const ExpensesTab: React.FC<ExpensesTabProps> = ({ groupId, refreshKey, currentU
                                     </td>
                                     <td className="px-6 py-4 text-right">
                                         {(exp.createdBy.id === currentUserId || userRole === 'ADMIN') && (
-                                            <Button variant="destructive" size="sm" onClick={() => handleDelete(exp.id)}>
-                                                Delete
-                                            </Button>
+                                            <div className="flex justify-end gap-2">
+                                                <Button
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() => setEditingExpense(exp)}
+                                                >
+                                                    Edit
+                                                </Button>
+                                                <Button
+                                                    variant="destructive"
+                                                    size="sm"
+                                                    onClick={() => handleDelete(exp.id)}
+                                                >
+                                                    Delete
+                                                </Button>
+                                            </div>
                                         )}
                                     </td>
                                 </tr>
@@ -150,13 +164,22 @@ const ExpensesTab: React.FC<ExpensesTabProps> = ({ groupId, refreshKey, currentU
             </div>
 
             <AddExpenseModal
-                isOpen={modalOpen}
-                onClose={() => setModalOpen(false)}
+                isOpen={modalOpen || editingExpense !== null}
+                onClose={() => {
+                    setModalOpen(false);
+                    setEditingExpense(null);
+                }}
                 onSuccess={() => {
                     setModalOpen(false);
+                    setEditingExpense(null);
                     setReloadKey((key) => key + 1);
-                    setToast({ message: 'Expense created successfully!', type: 'success' });
+                    setToast({
+                        message: editingExpense ? 'Expense updated successfully!' : 'Expense created successfully!',
+                        type: 'success',
+                    });
                 }}
+                onReload={() => setReloadKey((key) => key + 1)}
+                expense={editingExpense ?? undefined}
                 groupId={groupId}
             />
         </div>

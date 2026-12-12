@@ -71,7 +71,7 @@ export interface ExpenseResponse {
     totalAmount: string;
     splitType: SplitType;
     category: string;
-    paidById: number;
+    paidBy: number;
     paidByName: string;
     createdBy: {
         id: number;
@@ -79,6 +79,12 @@ export interface ExpenseResponse {
     };
     splits: ExpenseSplitResponse[];
     createdAt: string;
+    version: number;
+    updatedAt: string;
+    updatedBy: {
+        id: number;
+        name: string;
+    } | null;
 }
 
 export interface CreateExpenseSplitRequest {
@@ -95,6 +101,10 @@ export interface CreateExpenseRequest {
     paidBy: number;
     splits: CreateExpenseSplitRequest[];
 }
+
+export type UpdateExpenseRequest = CreateExpenseRequest & {
+    version: number;
+};
 
 // ========== Settlement Types ==========
 export interface SettlementResponse {

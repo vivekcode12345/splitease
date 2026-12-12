@@ -4,9 +4,13 @@ interface ToastProps {
   message: string;
   type: "error" | "success";
   onClose: () => void;
+  action?: {
+    label: string;
+    onClick: () => void;
+  };
 }
 
-const Toast: React.FC<ToastProps> = ({ message, type, onClose }) => {
+const Toast: React.FC<ToastProps> = ({ message, type, onClose, action }) => {
   const tone =
     type === "error"
       ? "border-negative-border bg-negative-soft text-negative"
@@ -54,6 +58,15 @@ const Toast: React.FC<ToastProps> = ({ message, type, onClose }) => {
             {type === "error" ? "Error" : "Success"}
           </h4>
           <p className="text-sm text-brand">{message}</p>
+          {action && (
+            <button
+              type="button"
+              onClick={action.onClick}
+              className="mt-2 text-sm font-semibold underline"
+            >
+              {action.label}
+            </button>
+          )}
         </div>
         <button
           type="button"

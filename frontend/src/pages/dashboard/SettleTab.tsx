@@ -6,6 +6,7 @@ import { Modal } from '../../components/ui/Modal';
 import { Toast } from '../../components/ui/Toast';
 import { Send, RefreshCw } from 'lucide-react';
 import { getErrorMessage } from '../../api/getErrorMessage';
+import { usePendingIdempotencyKey } from '../../hooks/usePendingIdempotencyKey';
 
 interface SettleTabProps {
     groupId: number;
@@ -27,6 +28,7 @@ const SettleTab: React.FC<SettleTabProps> = ({ groupId, refreshKey }) => {
     const [notes, setNotes] = React.useState('');
     const [actionLoading, setActionLoading] = React.useState(false);
     const [toast, setToast] = React.useState<{ message: string; type: 'error' | 'success' } | null>(null);
+    const pendingIdempotencyKey = usePendingIdempotencyKey();
     const requestKey = `${groupId}:${refreshKey}:${reloadKey}`;
     const loading = actionLoading || loadedKey !== requestKey;
 
@@ -67,18 +69,25 @@ const SettleTab: React.FC<SettleTabProps> = ({ groupId, refreshKey }) => {
         setSettleModalOpen(false);
         setSelectedTransaction(null);
         setNotes('');
+        pendingIdempotencyKey.clear();
     };
 
     const confirmSettle = async () => {
         if (!selectedTransaction) return;
         setActionLoading(true);
         try {
-            await settlementsApi.create(groupId, {
+            const request = {
                 payerId: selectedTransaction.fromUserId,
                 payeeId: selectedTransaction.toUserId,
                 amount: Number(selectedTransaction.amount),
                 notes: notes || undefined,
-            });
+            };
+            await settlementsApi.create(
+                groupId,
+                request,
+                pendingIdempotencyKey.keyFor(request),
+            );
+            pendingIdempotencyKey.clear();
             closeSettleModal();
             setToast({ message: 'Settlement recorded!', type: 'success' });
             setReloadKey((key) => key + 1);

@@ -6,6 +6,10 @@ const errorMessages: Record<string, string> = {
   NOTHING_OWED: "There is no outstanding balance for this settlement.",
   OVERPAYMENT: "The settlement amount exceeds the outstanding balance.",
   TOO_MANY_ATTEMPTS: "Too many failed sign-in attempts. Please wait before trying again.",
+  EXPENSE_VERSION_CONFLICT: "This expense changed elsewhere. Reload the expense list before editing again.",
+  GROUP_BUSY: "This group is processing another update. Please retry shortly.",
+  IDEMPOTENCY_KEY_REUSED: "This submission key was already used with different details. Review the request and try again.",
+  IDEMPOTENCY_IN_PROGRESS: "This request is still processing. Please retry shortly.",
   NOT_ALLOWED: "You don't have permission to perform this action.",
   NOT_MEMBER: "You must be a member of this group to perform this action.",
 };
@@ -13,12 +17,20 @@ const errorMessages: Record<string, string> = {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
+export const getErrorCode = (error: unknown): string | null => {
+  const response = isRecord(error) && isRecord(error.response)
+    ? error.response
+    : null;
+  const data = response && isRecord(response.data) ? response.data : null;
+  return data && typeof data.code === "string" ? data.code : null;
+};
+
 export const getErrorMessage = (error: unknown): string => {
   const response = isRecord(error) && isRecord(error.response)
     ? error.response
     : null;
   const data = response && isRecord(response.data) ? response.data : null;
-  const code = data && typeof data.code === "string" ? data.code : null;
+  const code = getErrorCode(error);
 
   if (code && errorMessages[code]) return errorMessages[code];
   if (data && typeof data.message === "string" && data.message) {

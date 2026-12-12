@@ -10,24 +10,27 @@ const expense: ExpenseResponse = {
   totalAmount: "120.00",
   splitType: "EQUAL",
   category: "Travel",
-  paidById: 1,
+  paidBy: 1,
   paidByName: "Alex",
   createdBy: { id: 1, name: "Alex" },
   splits: [],
   createdAt: "2026-01-01T00:00:00Z",
+  version: 3,
+  updatedAt: "2026-01-01T00:00:00Z",
+  updatedBy: null,
 };
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const renderExpenses = (userRole: "ADMIN" | "MEMBER") => {
+const renderExpenses = (userRole: "ADMIN" | "MEMBER", currentUserId = 2) => {
   vi.spyOn(expensesApi, "list").mockResolvedValue([expense]);
   return render(
     <ExpensesTab
       groupId={7}
       refreshKey={0}
-      currentUserId={2}
+      currentUserId={currentUserId}
       userRole={userRole}
     />,
   );
@@ -39,11 +42,20 @@ describe("ExpensesTab permissions", () => {
 
     expect(await screen.findByText("Added by Alex")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
   });
 
-  it("shows delete to a group admin", async () => {
+  it("shows edit and delete to a group admin", async () => {
     renderExpenses("ADMIN");
 
+    expect(await screen.findByRole("button", { name: "Delete" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
+  });
+
+  it("shows edit and delete to the expense creator", async () => {
+    renderExpenses("MEMBER", 1);
+
+    expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Delete" })).toBeInTheDocument();
   });
 });
