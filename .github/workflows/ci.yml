@@ -25,6 +25,18 @@ jobs:
           JWT_SECRET: ci-only-secret-value-with-at-least-32-bytes
           DB_PASSWORD: ci-only-test-password
         run: ./mvnw -B verify
+      - name: Print JaCoCo line coverage
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+
+          report = ET.parse("backend/target/site/jacoco/jacoco.xml").getroot()
+          line = next(counter for counter in report.findall("counter") if counter.attrib["type"] == "LINE")
+          covered = int(line.attrib["covered"])
+          total = covered + int(line.attrib["missed"])
+          percentage = covered / total if total else 0
+          print(f"Overall line coverage: {percentage:.1%} ({covered}/{total} lines)")
+          PY
       - name: Require MySQL integration tests to run
         run: |
           python3 - <<'PY'

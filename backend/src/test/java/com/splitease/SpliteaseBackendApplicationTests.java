@@ -166,6 +166,61 @@ class SpliteaseBackendApplicationTests {
                 .andExpect(jsonPath("$.code").value("NOT_MEMBER"));
     }
 
+    @Test
+    void groupMembersCanListGroupsAndReadGroupDetails() throws Exception {
+        TestUser alice = register("Alice", uniqueEmail(), "password-alice");
+        MvcResult groupResult = mockMvc.perform(apiPost("/v1/groups")
+                        .header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("name", "Listed group", "description", "Group details"))))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode group = objectMapper.readTree(groupResult.getResponse().getContentAsString());
+        long groupId = group.get("id").asLong();
+
+        mockMvc.perform(apiGet("/v1/groups", alice.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].name").value("Listed group"))
+                .andExpect(jsonPath("$[0].memberCount").value(1));
+
+        mockMvc.perform(apiGet("/v1/groups/" + groupId, alice.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Listed group"))
+                .andExpect(jsonPath("$.members[0].email").value(alice.email()));
+    }
+
+    @Test
+    void groupJoinRejectsInvalidCodesAndDuplicateMembership() throws Exception {
+        TestUser alice = register("Alice", uniqueEmail(), "password-alice");
+        TestUser bob = register("Bob", uniqueEmail(), "password-bob");
+        MvcResult groupResult = mockMvc.perform(apiPost("/v1/groups")
+                        .header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("name", "Invite group"))))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode group = objectMapper.readTree(groupResult.getResponse().getContentAsString());
+        long groupId = group.get("id").asLong();
+
+        mockMvc.perform(apiPost("/v1/groups/join")
+                        .header("Authorization", bearer(bob.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("inviteCode", "INVALID1"))))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("GROUP_NOT_FOUND"));
+
+        mockMvc.perform(apiPost("/v1/groups/join")
+                        .header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("inviteCode", group.get("inviteCode").asText()))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ALREADY_MEMBER"));
+
+        mockMvc.perform(apiGet("/v1/groups/" + groupId, bob.token()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("NOT_MEMBER"));
+    }
+
     private TestUser register(String name, String email, String password) throws Exception {
         MvcResult result = mockMvc.perform(apiPost("/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
