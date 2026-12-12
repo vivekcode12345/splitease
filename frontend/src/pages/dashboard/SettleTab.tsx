@@ -76,15 +76,15 @@ const SettleTab: React.FC<SettleTabProps> = ({ groupId }) => {
         }
     };
 
-    if (loading) return <div className="text-slate-500">Loading...</div>;
+    if (loading) return <div className="text-muted">Loading...</div>;
 
     return (
         <div className="space-y-6">
             {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
 
-            <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
+            <div className="rounded-2xl border border-border bg-surface p-6 shadow-card">
                 <div className="flex items-center justify-between mb-4">
-                    <h2 className="text-lg font-bold text-slate-900">Debt Simplification</h2>
+                    <h2 className="text-lg font-bold text-brand">Debt Simplification</h2>
                     <Button
                         variant="outline"
                         size="sm"
@@ -94,24 +94,24 @@ const SettleTab: React.FC<SettleTabProps> = ({ groupId }) => {
                     </Button>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-                    <div className="bg-slate-50 rounded-lg p-4">
-                        <p className="text-xs font-medium text-slate-500 uppercase">Raw Debts</p>
-                        <p className="text-2xl font-bold text-slate-900">{simplified?.rawTransactionCount || 0}</p>
+                    <div className="rounded-xl border border-border bg-surface p-4">
+                        <p className="text-xs font-medium uppercase text-muted">Raw Debts</p>
+                        <p className="text-2xl font-bold text-brand tabular-nums">{simplified?.rawTransactionCount || 0}</p>
                     </div>
-                    <div className="bg-emerald-50 rounded-lg p-4">
-                        <p className="text-xs font-medium text-emerald-700 uppercase">Simplified Payments</p>
-                        <p className="text-2xl font-bold text-emerald-700">{simplified?.simplifiedTransactionCount || 0}</p>
+                    <div className="rounded-xl border border-positive-border bg-positive-soft p-4">
+                        <p className="text-xs font-medium uppercase text-positive">Simplified Payments</p>
+                        <p className="text-2xl font-bold text-positive tabular-nums">{simplified?.simplifiedTransactionCount || 0}</p>
                     </div>
-                    <div className="bg-slate-100 rounded-lg p-4">
-                        <p className="text-xs font-medium text-slate-500 uppercase">Transactions Saved</p>
-                        <p className="text-2xl font-bold text-slate-900">{simplified?.transactionsSaved || 0}</p>
+                    <div className="rounded-xl border border-positive-border bg-positive-soft p-4">
+                        <p className="text-xs font-medium uppercase text-positive">Transactions Saved</p>
+                        <p className="text-2xl font-bold text-positive tabular-nums">{simplified?.transactionsSaved || 0}</p>
                     </div>
                 </div>
                 {simplified && simplified.transactionsSaved > 0 && (
-                    <div className="bg-emerald-50 border border-emerald-100 rounded-lg p-4">
+                    <div className="rounded-xl border border-positive-border bg-positive-soft p-4">
                         <div className="flex items-center gap-2">
-                            <span className="text-emerald-600 font-medium">Graph Optimization:</span>
-                            <span className="text-slate-600">
+                            <span className="font-medium text-positive">Graph Optimization:</span>
+                            <span className="text-muted">
                                 Reduced from {simplified.rawTransactionCount} raw debts to{' '}
                                 {simplified.simplifiedTransactionCount} simplified payments
                             </span>
@@ -120,43 +120,43 @@ const SettleTab: React.FC<SettleTabProps> = ({ groupId }) => {
                 )}
             </div>
 
-            <div className="bg-white rounded-xl border border-slate-200 shadow-sm">
-                <div className="flex items-center justify-between p-6 border-b border-slate-100">
-                    <h2 className="text-lg font-bold text-slate-900">Simplified Payments</h2>
+            <div className="rounded-2xl border border-border bg-surface shadow-card">
+                <div className="flex items-center justify-between border-b border-border p-6">
+                    <h2 className="text-lg font-bold text-brand">Simplified Payments</h2>
                 </div>
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-border">
                     {!simplified ? (
-                        <div className="p-8 text-center text-slate-500">
+                        <div className="p-8 text-center text-muted">
                             <p>Debt summary is unavailable.</p>
                         </div>
                     ) : simplified.transactions.length === 0 ? (
-                        <div className="p-8 text-center text-slate-500">
+                        <div className="p-8 text-center text-muted">
                             <p>All debts are settled! No payments needed.</p>
                         </div>
                     ) : (
                         simplified.transactions.map((tx) => (
-                            <div key={`${tx.fromUserId}-${tx.toUserId}`} className="flex items-center justify-between px-6 py-4">
+                            <div key={`${tx.fromUserId}-${tx.toUserId}`} className="flex flex-col gap-4 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
                                 <div className="flex items-center gap-3">
-                                    <div className="w-8 h-8 rounded-full bg-rose-100 flex items-center justify-center text-rose-600 text-sm font-medium">
+                                    <div className="flex h-8 w-8 items-center justify-center rounded-full bg-negative-soft text-sm font-medium text-negative">
                                         {tx.fromUserName.charAt(0).toUpperCase()}
                                     </div>
                                     <div>
-                                        <p className="text-sm font-medium text-slate-900">{tx.fromUserName}</p>
-                                        <p className="text-xs text-slate-500">pays</p>
+                                        <p className="text-sm font-medium text-brand">{tx.fromUserName}</p>
+                                        <p className="text-xs text-muted">pays</p>
                                     </div>
                                 </div>
                                 <div className="flex items-center gap-2">
-                                    <span className="text-sm text-slate-500">→</span>
-                                    <div className="w-8 h-8 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-600 text-sm font-medium">
+                                    <span className="text-sm text-negative">→</span>
+                                    <div className="flex h-8 w-8 items-center justify-center rounded-full bg-positive-soft text-sm font-medium text-positive">
                                         {tx.toUserName.charAt(0).toUpperCase()}
                                     </div>
                                     <div>
-                                        <p className="text-sm font-medium text-slate-900">{tx.toUserName}</p>
+                                        <p className="text-sm font-medium text-brand">{tx.toUserName}</p>
                                     </div>
                                 </div>
                                 <div className="flex items-end gap-1">
-                                    <span className="text-xl font-bold text-slate-900">₹</span>
-                                    <span className="text-2xl font-bold text-emerald-600">
+                                    <span className="text-xl font-bold text-brand">₹</span>
+                                    <span className="text-2xl font-bold text-brand tabular-nums">
                                         {parseFloat(tx.amount).toLocaleString()}
                                     </span>
                                 </div>
@@ -173,26 +173,26 @@ const SettleTab: React.FC<SettleTabProps> = ({ groupId }) => {
                 </div>
             </div>
 
-            <div className="bg-white rounded-xl border border-slate-200 shadow-sm">
-                <div className="flex items-center justify-between p-6 border-b border-slate-100">
-                    <h2 className="text-lg font-bold text-slate-900">Member Balances</h2>
+            <div className="rounded-2xl border border-border bg-surface shadow-card">
+                <div className="flex items-center justify-between border-b border-border p-6">
+                    <h2 className="text-lg font-bold text-brand">Member Balances</h2>
                 </div>
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-border">
                     {balances.map((m) => (
                         <div key={m.userId} className="flex items-center justify-between px-6 py-4">
                             <div className="flex items-center gap-3">
-                                <div className="w-8 h-8 rounded-full bg-slate-200 flex items-center justify-center text-slate-600 text-sm font-medium">
+                                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-sm font-medium text-muted">
                                     {m.name.charAt(0).toUpperCase()}
                                 </div>
                                 <div>
-                                    <p className="text-sm font-medium text-slate-900">{m.name}</p>
-                                    <p className="text-xs text-slate-500">
+                                    <p className="text-sm font-medium text-brand">{m.name}</p>
+                                    <p className="text-xs text-muted tabular-nums">
                                         Paid ₹{parseFloat(m.totalPaid).toLocaleString()} ·
                                         Owes ₹{parseFloat(m.totalOwed).toLocaleString()}
                                     </p>
                                 </div>
                             </div>
-                            <div className={`text-sm font-bold ${parseFloat(m.netBalance) > 0 ? 'text-emerald-600' : parseFloat(m.netBalance) < 0 ? 'text-rose-600' : 'text-slate-500'}`}>
+                            <div className={`inline-flex rounded-full border px-3 py-1 text-sm font-bold tabular-nums ${parseFloat(m.netBalance) > 0 ? 'border-positive-border bg-positive-soft text-positive' : parseFloat(m.netBalance) < 0 ? 'border-negative-border bg-negative-soft text-negative' : 'border-positive-border bg-positive-soft text-positive'}`}>
                                 {parseFloat(m.netBalance) >= 0 ? '+' : ''}₹{Math.abs(parseFloat(m.netBalance)).toLocaleString()}
                                 {parseFloat(m.netBalance) > 0 ? ' (gets back)' : parseFloat(m.netBalance) < 0 ? ' (owes)' : ' (settled)'}
                             </div>
@@ -208,17 +208,17 @@ const SettleTab: React.FC<SettleTabProps> = ({ groupId }) => {
             >
                 {selectedTransaction && (
                     <div className="space-y-4">
-                        <p className="text-sm text-slate-600">
+                        <p className="text-sm text-muted">
                             Confirm that {selectedTransaction.fromUserName} paid{' '}
                             {selectedTransaction.toUserName}{' '}
-                            <span className="font-semibold text-slate-900">
+                            <span className="font-semibold text-brand tabular-nums">
                                 ₹{parseFloat(selectedTransaction.amount).toLocaleString()}
                             </span>.
                         </p>
                         <div>
                             <label
                                 htmlFor="settlement-notes"
-                                className="mb-1 block text-sm font-medium text-slate-700"
+                                className="mb-1 block text-sm font-medium text-muted"
                             >
                                 Notes (optional)
                             </label>
@@ -228,7 +228,7 @@ const SettleTab: React.FC<SettleTabProps> = ({ groupId }) => {
                                 onChange={(event) => setNotes(event.target.value)}
                                 maxLength={500}
                                 rows={3}
-                                className="w-full rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                                className="w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-brand focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
                             />
                         </div>
                         <div className="flex justify-end gap-2">

@@ -1,7 +1,6 @@
 import * as React from "react";
 import { settlementsApi } from "../../api/settlements";
 import type { BalanceResponse, CategorySummaryResponse } from "../../types";
-import { Button } from "../../components/ui/Button";
 import {
   BarChart,
   Bar,
@@ -9,6 +8,7 @@ import {
   YAxis,
   Tooltip,
   ResponsiveContainer,
+  Cell,
 } from "recharts";
 
 interface OverviewTabProps {
@@ -36,7 +36,7 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ groupId }) => {
     load();
   }, [groupId]);
 
-  if (loading) return <div className="text-slate-500">Loading balances...</div>;
+  if (loading) return <div className="text-muted">Loading balances...</div>;
   if (!data) return null;
 
   const totalSpend = data.members.reduce(
@@ -44,74 +44,84 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ groupId }) => {
     0,
   );
   const currentUserNet = data.members[0]?.netBalance || "0.00";
-  const isOwed = parseFloat(currentUserNet) > 0;
+  const netBalance = parseFloat(currentUserNet);
+  const isOwed = netBalance > 0;
+  const isOwing = netBalance < 0;
+  const balanceTone = isOwing
+    ? "border-negative-border bg-negative-soft text-negative"
+    : "border-positive-border bg-positive-soft text-positive";
 
   const categoryData: { name: string; value: number }[] =
     data.categorySummary.map((c) => ({
       name: c.category,
       value: parseFloat(c.total),
     }));
+  const chartColors = ["#0F172A", "#059669", "#E11D48", "#64748B"];
 
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
-          <p className="text-sm font-medium text-slate-500">
+        <div className="rounded-2xl border border-border bg-surface p-6 shadow-card">
+          <p className="text-sm font-medium text-muted">
             Total Group Spend
           </p>
-          <p className="text-2xl font-bold text-slate-900 mt-1">
+          <p className="mt-1 text-2xl font-bold text-brand tabular-nums">
             ₹{totalSpend.toLocaleString()}
           </p>
         </div>
-        <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
-          <p className="text-sm font-medium text-slate-500">Your Net Balance</p>
+        <div className="rounded-2xl border border-border bg-surface p-6 shadow-card">
+          <p className="text-sm font-medium text-muted">Your Net Balance</p>
           <p
-            className={`text-2xl font-bold mt-1 ${isOwed ? "text-emerald-600" : "text-rose-600"}`}
+            className={`mt-2 inline-flex rounded-full border px-3 py-1 text-2xl font-bold tabular-nums ${balanceTone}`}
           >
-            {isOwed ? "+₹" : "-₹"}
-            {Math.abs(parseFloat(currentUserNet)).toLocaleString()}
+            {isOwed ? "+₹" : isOwing ? "-₹" : "₹"}
+            {Math.abs(netBalance).toLocaleString()}
           </p>
         </div>
-        <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
-          <p className="text-sm font-medium text-slate-500">Members</p>
-          <p className="text-2xl font-bold text-slate-900 mt-1">
+        <div className="rounded-2xl border border-border bg-surface p-6 shadow-card">
+          <p className="text-sm font-medium text-muted">Members</p>
+          <p className="mt-1 text-2xl font-bold text-brand tabular-nums">
             {data.members.length}
           </p>
         </div>
-        <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
-          <p className="text-sm font-medium text-slate-500">
+        <div className="rounded-2xl border border-border bg-surface p-6 shadow-card">
+          <p className="text-sm font-medium text-muted">
             Pending Settlements
           </p>
-          <p className="text-2xl font-bold text-slate-900 mt-1">
+          <p className="mt-1 text-2xl font-bold text-brand tabular-nums">
             {data.members.filter((m) => parseFloat(m.netBalance) !== 0).length}
           </p>
         </div>
       </div>
 
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm">
-        <div className="flex items-center justify-between p-6 border-b border-slate-100">
-          <h2 className="text-lg font-bold text-slate-900">Member Balances</h2>
+      <div className="rounded-2xl border border-border bg-surface shadow-card">
+        <div className="flex items-center justify-between border-b border-border p-6">
+          <h2 className="text-lg font-bold text-brand">Member Balances</h2>
         </div>
-        <div className="divide-y divide-slate-100">
+        <div className="divide-y divide-border">
           {data.members.map((m) => (
             <div
               key={m.userId}
               className="flex items-center justify-between px-6 py-4"
             >
               <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-full bg-slate-200 flex items-center justify-center text-slate-600 text-sm font-medium">
+                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-sm font-medium text-muted">
                   {m.name.charAt(0).toUpperCase()}
                 </div>
                 <div>
-                  <p className="text-sm font-medium text-slate-900">{m.name}</p>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-sm font-medium text-brand">{m.name}</p>
+                  <p className="text-xs text-muted tabular-nums">
                     Paid ₹{parseFloat(m.totalPaid).toLocaleString()} · Owes ₹
                     {parseFloat(m.totalOwed).toLocaleString()}
                   </p>
                 </div>
               </div>
               <div
-                className={`text-sm font-bold ${parseFloat(m.netBalance) > 0 ? "text-emerald-600" : parseFloat(m.netBalance) < 0 ? "text-rose-600" : "text-slate-500"}`}
+                className={`inline-flex rounded-full border px-3 py-1 text-sm font-bold tabular-nums ${
+                  parseFloat(m.netBalance) < 0
+                    ? "border-negative-border bg-negative-soft text-negative"
+                    : "border-positive-border bg-positive-soft text-positive"
+                }`}
               >
                 {parseFloat(m.netBalance) >= 0 ? "+" : ""}₹
                 {Math.abs(parseFloat(m.netBalance)).toLocaleString()}
@@ -121,9 +131,9 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ groupId }) => {
         </div>
       </div>
 
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm">
-        <div className="flex items-center justify-between p-6 border-b border-slate-100">
-          <h2 className="text-lg font-bold text-slate-900">
+      <div className="rounded-2xl border border-border bg-surface shadow-card">
+        <div className="flex items-center justify-between border-b border-border p-6">
+          <h2 className="text-lg font-bold text-brand">
             Spending by Category
           </h2>
         </div>
@@ -140,8 +150,27 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ groupId }) => {
                 tick={{ fontSize: 12, fill: "#64748B" }}
                 hide
               />
-              <Tooltip />
-              <Bar dataKey="value" fill="#10B981" radius={[4, 4, 0, 0]} />
+              <Tooltip
+                formatter={(value) => [
+                  `₹${Number(value).toLocaleString()}`,
+                  "Spend",
+                ]}
+                contentStyle={{
+                  backgroundColor: "#FFFFFF",
+                  border: "1px solid #E2E8F0",
+                  borderRadius: "12px",
+                  boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
+                }}
+                labelStyle={{ color: "#64748B" }}
+              />
+              <Bar dataKey="value" radius={[4, 4, 0, 0]}>
+                {categoryData.map((category, index) => (
+                  <Cell
+                    key={category.name}
+                    fill={chartColors[index % chartColors.length]}
+                  />
+                ))}
+              </Bar>
             </BarChart>
           </ResponsiveContainer>
         </div>

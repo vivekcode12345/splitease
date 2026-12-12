@@ -217,6 +217,7 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                     value={form.totalAmount}
                     onChange={(event) => setForm({ ...form, totalAmount: event.target.value })}
                     error={errors.totalAmount}
+                    className="tabular-nums"
                 />
                 <Input
                     label="Category"
@@ -227,14 +228,14 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                 />
 
                 <div>
-                    <label className="mb-1 block text-sm font-medium text-slate-700" htmlFor="expense-payer">
+                    <label className="mb-1 block text-sm font-medium text-muted" htmlFor="expense-payer">
                         Paid by
                     </label>
                     <select
                         id="expense-payer"
                         value={form.paidBy || ''}
                         onChange={(event) => setForm({ ...form, paidBy: Number(event.target.value) })}
-                        className="h-10 w-full rounded-md border border-slate-200 bg-slate-50 px-3 text-sm"
+                        className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-brand focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
                         disabled={loadingMembers || members.length === 0}
                     >
                         <option value="" disabled>Select a payer</option>
@@ -242,11 +243,11 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                             <option key={member.id} value={member.id}>{member.name}</option>
                         ))}
                     </select>
-                    {errors.paidBy && <p className="mt-1 text-xs text-rose-600">{errors.paidBy}</p>}
+                    {errors.paidBy && <p className="mt-1 text-xs text-negative">{errors.paidBy}</p>}
                 </div>
 
                 <div>
-                    <label className="mb-1 block text-sm font-medium text-slate-700" htmlFor="expense-split-type">
+                    <label className="mb-1 block text-sm font-medium text-muted" htmlFor="expense-split-type">
                         Split type
                     </label>
                     <select
@@ -258,7 +259,7 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                                 handleSplitTypeChange(value);
                             }
                         }}
-                        className="h-10 w-full rounded-md border border-slate-200 bg-slate-50 px-3 text-sm"
+                        className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-brand focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
                     >
                         {Object.entries(SplitTypeLabels).map(([value, label]) => (
                             <option key={value} value={value}>{label}</option>
@@ -267,23 +268,23 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                 </div>
 
                 <fieldset className="space-y-2">
-                    <legend className="mb-1 text-sm font-medium text-slate-700">Split with</legend>
+                    <legend className="mb-1 text-sm font-medium text-muted">Split with</legend>
                     {loadingMembers ? (
-                        <p className="text-sm text-slate-500">Loading group members...</p>
+                        <p className="text-sm text-muted">Loading group members...</p>
                     ) : members.length === 0 ? (
-                        <p className="text-sm text-slate-500">No group members available.</p>
+                        <p className="text-sm text-muted">No group members available.</p>
                     ) : (
                         <div className="max-h-40 space-y-3 overflow-y-auto">
                             {members.map((member) => {
                                 const selected = selectedParticipants.has(member.id);
                                 return (
-                                    <div key={member.id} className="rounded-md border border-slate-200 p-3">
-                                        <label className="flex items-center gap-2 text-sm text-slate-700">
+                                    <div key={member.id} className="rounded-xl border border-border bg-surface p-3">
+                                        <label className="flex items-center gap-2 text-sm text-brand">
                                             <input
                                                 type="checkbox"
                                                 checked={selected}
                                                 onChange={(event) => toggleParticipant(member.id, event.target.checked)}
-                                                className="accent-emerald-600"
+                                                className="accent-brand"
                                             />
                                             {member.name}
                                         </label>
@@ -295,6 +296,7 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                                                 max={splitType === 'PERCENTAGE' ? '100' : undefined}
                                                 step="0.01"
                                                 value={splitValues[member.id] ?? '0'}
+                                                className="tabular-nums"
                                                 onChange={(event) => setSplitValues({
                                                     ...splitValues,
                                                     [member.id]: event.target.value,
@@ -306,7 +308,7 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                             })}
                         </div>
                     )}
-                    {errors.splits && <p className="text-xs text-rose-600">{errors.splits}</p>}
+                    {errors.splits && <p className="text-xs text-negative">{errors.splits}</p>}
                 </fieldset>
 
                 <div className="flex justify-end gap-2 pt-2">
@@ -315,7 +317,7 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                     </Button>
                     <Button
                         type="submit"
-                        variant="emerald"
+                        variant="default"
                         disabled={loading || loadingMembers || members.length === 0}
                     >
                         {loading ? 'Saving...' : 'Create Expense'}

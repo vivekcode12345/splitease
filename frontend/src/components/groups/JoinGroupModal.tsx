@@ -79,7 +79,7 @@ const JoinGroupModal: React.FC<JoinGroupModalProps> = ({
         </p>
         <Button
           type="submit"
-          variant="emerald"
+          variant="default"
           className="w-full"
           disabled={loading}
         >

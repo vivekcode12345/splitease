@@ -7,7 +7,10 @@ interface ToastProps {
 }
 
 const Toast: React.FC<ToastProps> = ({ message, type, onClose }) => {
-  const bgColor = type === "error" ? "bg-rose-500" : "bg-emerald-500";
+  const tone =
+    type === "error"
+      ? "border-negative-border bg-negative-soft text-negative"
+      : "border-positive-border bg-positive-soft text-positive";
   const icon =
     type === "error" ? (
       <svg
@@ -42,16 +45,22 @@ const Toast: React.FC<ToastProps> = ({ message, type, onClose }) => {
   return (
     <div className="fixed top-4 right-4 z-50 flex w-full max-w-sm flex-col gap-2">
       <div
-        className={`flex items-center gap-3 px-4 py-3 rounded-lg shadow-lg border ${bgColor} text-white`}
+        role={type === "error" ? "alert" : "status"}
+        className={`flex items-center gap-3 rounded-xl border px-4 py-3 shadow-card ${tone}`}
       >
         {icon}
         <div className="flex-1">
           <h4 className="font-semibold">
             {type === "error" ? "Error" : "Success"}
           </h4>
-          <p className="text-sm opacity-90">{message}</p>
+          <p className="text-sm text-brand">{message}</p>
         </div>
-        <button onClick={onClose} className="text-white/70 hover:text-white">
+        <button
+          type="button"
+          aria-label="Dismiss notification"
+          onClick={onClose}
+          className="text-muted transition-colors hover:text-brand"
+        >
           ✕
         </button>
       </div>

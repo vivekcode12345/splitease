@@ -5,7 +5,6 @@ import { authApi } from "../api/auth";
 import { Input } from "../components/ui/Input";
 import { Button } from "../components/ui/Button";
 import { Toast } from "../components/ui/Toast";
-import { Mail, Lock, ArrowRight } from "lucide-react";
 
 const Login: React.FC = () => {
   const navigate = useNavigate();
@@ -49,7 +48,7 @@ const Login: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
+    <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
       <div className="max-w-md w-full">
         {toast && (
           <Toast
@@ -59,13 +58,13 @@ const Login: React.FC = () => {
           />
         )}
 
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-8">
+        <div className="rounded-2xl border border-border bg-surface p-8 shadow-card">
           <div className="text-center mb-8">
-            <div className="w-12 h-12 bg-emerald-600 rounded-lg flex items-center justify-center mx-auto mb-3">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-brand">
               <span className="text-white font-bold text-lg">S</span>
             </div>
-            <h1 className="text-2xl font-bold text-slate-900">Welcome back</h1>
-            <p className="text-slate-500 mt-1">
+            <h1 className="text-2xl font-bold text-brand">Welcome back</h1>
+            <p className="mt-1 text-muted">
               Sign in to your SplitEase account
             </p>
           </div>
@@ -90,7 +89,7 @@ const Login: React.FC = () => {
 
             <Button
               type="submit"
-              variant="emerald"
+              variant="default"
               className="w-full"
               disabled={loading}
             >
@@ -98,11 +97,11 @@ const Login: React.FC = () => {
             </Button>
           </form>
 
-          <p className="mt-6 text-center text-sm text-slate-600">
+          <p className="mt-6 text-center text-sm text-muted">
             Don't have an account?{" "}
             <Link
               to="/register"
-              className="text-emerald-600 hover:text-emerald-500 font-medium"
+              className="font-medium text-muted transition-colors hover:text-brand"
             >
               Create an account
             </Link>

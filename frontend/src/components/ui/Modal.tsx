@@ -13,16 +13,17 @@ const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children }) => {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
       <div
-        className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm"
+        className="fixed inset-0 bg-brand/40 backdrop-blur-xs"
         onClick={onClose}
       />
       <div className="relative w-full max-w-md mx-4">
-        <div className="max-h-[90vh] overflow-y-auto bg-white rounded-xl border border-slate-200 shadow-xl p-6">
+        <div className="max-h-[90vh] overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-card">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="text-lg font-semibold text-slate-900">{title}</h3>
+            <h3 className="text-lg font-semibold text-brand">{title}</h3>
             <button
               onClick={onClose}
-              className="text-slate-400 hover:text-slate-600 transition-colors"
+              aria-label="Close dialog"
+              className="text-muted transition-colors hover:text-brand"
             >
               ✕
             </button>

@@ -1,32 +1,55 @@
 @import "tailwindcss";
 
 @theme {
+  --color-canvas: #f8fafc;
+  --color-surface: #ffffff;
+  --color-brand: #0f172a;
+  --color-brand-hover: #1e293b;
+  --color-border: #e2e8f0;
+  --color-muted: #64748b;
+  --color-positive: #059669;
+  --color-positive-soft: #ecfdf5;
+  --color-positive-border: #a7f3d0;
+  --color-negative: #e11d48;
+  --color-negative-soft: #fff1f2;
+  --color-negative-border: #fecdd3;
+  --color-negative-hover: #be123c;
+
   --color-emerald-50: #ecfdf5;
   --color-emerald-100: #d1fae5;
-  --color-emerald-500: #10b981;
+  --color-emerald-500: #059669;
   --color-emerald-600: #059669;
   --color-emerald-700: #047857;
 
   --color-rose-50: #fff1f2;
   --color-rose-100: #ffe4e6;
-  --color-rose-500: #f43f5e;
+  --color-rose-500: #e11d48;
   --color-rose-600: #e11d48;
 
   --color-slate-50: #f8fafc;
   --color-slate-100: #f1f5f9;
   --color-slate-200: #e2e8f0;
+  --color-slate-300: #cbd5e1;
+  --color-slate-400: #94a3b8;
   --color-slate-500: #64748b;
   --color-slate-600: #475569;
   --color-slate-700: #334155;
+  --color-slate-800: #1e293b;
   --color-slate-900: #0f172a;
 
   --font-sans: "Inter", sans-serif;
   --font-mono: "JetBrains Mono", monospace;
+  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+:root {
+  color-scheme: light;
 }
 
 body {
   margin: 0;
   font-family: var(--font-sans);
-  background-color: var(--color-slate-50);
-  color: var(--color-slate-900);
+  background-color: var(--color-canvas);
+  color: var(--color-brand);
+  font-variant-numeric: tabular-nums;
 }

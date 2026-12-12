@@ -5,12 +5,12 @@ type ButtonVariant =
 type ButtonSize = "default" | "sm" | "lg";
 
 const variantClasses: Record<ButtonVariant, string> = {
-  default: "bg-slate-900 text-slate-50 hover:bg-slate-800",
-  emerald: "bg-emerald-600 text-white hover:bg-emerald-700",
-  outline: "border border-slate-200 bg-white hover:bg-slate-50",
-  secondary: "bg-slate-200 text-slate-900 hover:bg-slate-300",
-  destructive: "bg-rose-600 text-white hover:bg-rose-700",
-  ghost: "hover:bg-slate-200",
+  default: "bg-brand text-white hover:bg-brand-hover",
+  emerald: "bg-positive text-white hover:bg-emerald-700",
+  outline: "border border-border bg-surface text-brand hover:bg-slate-50",
+  secondary: "border border-border bg-surface text-brand hover:bg-slate-50",
+  destructive: "bg-negative text-white hover:bg-negative-hover",
+  ghost: "border border-border bg-surface text-brand hover:bg-slate-50",
 };
 
 const sizeClasses: Record<ButtonSize, string> = {
@@ -28,7 +28,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant = "default", size = "default", ...props }, ref) => {
     return (
       <button
-        className={`inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none ${variantClasses[variant]} ${sizeClasses[size]} ${className || ""}`}
+        className={`inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-brand/20 focus:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 ${variantClasses[variant]} ${sizeClasses[size]} ${className || ""}`}
         ref={ref}
         {...props}
       />

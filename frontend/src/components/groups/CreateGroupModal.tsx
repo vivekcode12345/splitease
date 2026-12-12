@@ -84,7 +84,7 @@ const CreateGroupModal: React.FC<CreateGroupModalProps> = ({
         />
         <Button
           type="submit"
-          variant="emerald"
+          variant="default"
           className="w-full"
           disabled={loading}
         >

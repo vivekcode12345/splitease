@@ -1,5 +1,4 @@
 import * as React from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { LogOut, Users, Plus, LogIn, Shield, X } from 'lucide-react';
 
@@ -32,7 +31,6 @@ const Sidebar: React.FC<SidebarProps> = ({
     isOpen,
     onClose,
 }) => {
-    const navigate = useNavigate();
     const { user } = useAuth();
 
     return (
@@ -40,16 +38,16 @@ const Sidebar: React.FC<SidebarProps> = ({
             id="dashboard-sidebar"
             aria-hidden={!isOpen}
             inert={!isOpen}
-            className={`fixed left-0 top-0 z-40 flex h-full w-64 flex-col border-r border-slate-200 bg-white transition-transform duration-300 ease-in-out ${
+            className={`fixed left-0 top-0 z-40 flex h-full w-64 flex-col border-r border-border bg-surface shadow-card transition-transform duration-300 ease-in-out ${
                 isOpen ? 'translate-x-0' : '-translate-x-full'
             }`}
         >
-            <div className="flex items-center justify-between h-16 px-4 border-b border-slate-200">
+            <div className="flex h-16 items-center justify-between border-b border-border px-4">
                 <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 bg-emerald-600 rounded-lg flex items-center justify-center text-white font-bold">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand font-bold text-white">
                         S
                     </div>
-                    <span className="font-bold text-xl tracking-tight text-slate-900">
+                    <span className="text-xl font-bold tracking-tight text-brand">
                         SplitEase
                     </span>
                 </div>
@@ -91,16 +89,27 @@ const Sidebar: React.FC<SidebarProps> = ({
                                     onClick={() => onSelectGroup(group.id)}
                                     className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-left transition-colors ${
                                         activeGroupId === group.id
-                                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-100'
-                                            : 'hover:bg-slate-50 text-slate-600'
+                                            ? 'border border-brand bg-brand text-white'
+                                            : 'text-muted hover:bg-slate-50 hover:text-brand'
                                     }`}
                                 >
-                                    <Shield size={18} className="text-slate-400 shrink-0" />
+                                    <Shield
+                                        size={18}
+                                        className={`shrink-0 ${
+                                            activeGroupId === group.id
+                                                ? 'text-white/70'
+                                                : 'text-muted'
+                                        }`}
+                                    />
                                     <div className="flex-1 min-w-0">
                                         <p className="text-sm font-medium truncate">
                                             {group.name}
                                         </p>
-                                        <p className="text-xs text-slate-500 truncate">
+                                        <p className={`truncate text-xs ${
+                                            activeGroupId === group.id
+                                                ? 'text-white/70'
+                                                : 'text-muted'
+                                        }`}>
                                             {group.memberCount} member{group.memberCount === 1 ? "" : "s"}
                                             • {group.userRole}
                                         </p>
@@ -111,9 +120,9 @@ const Sidebar: React.FC<SidebarProps> = ({
                     )}
                 </div>
 
-                <div className="pt-4 border-t border-slate-100">
+                <div className="border-t border-border pt-4">
                     <Button
-                        variant="emerald"
+                        variant="default"
                         onClick={onCreateGroup}
                         className="w-full"
                         size="sm"

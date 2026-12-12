@@ -110,7 +110,7 @@ const Dashboard: React.FC = () => {
   if (loading || !user) return null;
 
   return (
-    <div className="flex h-screen bg-slate-50">
+    <div className="flex h-screen bg-canvas">
       {isSidebarOpen && (
         <button
           type="button"
@@ -145,8 +145,8 @@ const Dashboard: React.FC = () => {
           isSidebarOpen ? "md:ml-64" : "md:ml-0"
         }`}
       >
-        <header className="h-16 border-b border-slate-200 bg-white px-6 flex items-center justify-between z-20">
-          <div className="flex items-center gap-4">
+        <header className="z-20 flex min-h-16 flex-col gap-2 border-b border-border bg-surface px-4 py-3 md:h-16 md:flex-row md:items-center md:justify-between md:px-6 md:py-0">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-4">
             <button
               type="button"
               onClick={() => setIsSidebarOpen((open) => !open)}
@@ -154,22 +154,23 @@ const Dashboard: React.FC = () => {
               aria-label={isSidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
               aria-expanded={isSidebarOpen}
               title={isSidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
-              className="flex h-9 w-9 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+              className="flex h-9 w-9 items-center justify-center rounded-md text-muted transition-colors hover:bg-slate-100 hover:text-brand"
             >
               <Menu size={20} />
             </button>
             <button
+              type="button"
               onClick={() => navigate("/login")}
-              className="text-slate-500 hover:text-slate-700"
+              className="text-muted transition-colors hover:text-brand"
             >
               ← Back
             </button>
-            <h1 className="text-lg font-bold text-slate-900">
+            <h1 className="truncate text-base font-bold text-brand sm:text-lg">
               {activeGroup?.name || "Select a group"}
             </h1>
             {activeGroup && (
-              <div className="flex items-center gap-2 ml-4">
-                <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">
+              <div className="ml-2 flex shrink-0 items-center gap-2 sm:ml-4">
+                <span className="text-xs font-medium uppercase tracking-wider text-muted">
                   {activeGroup.userRole}
                 </span>
                 <Button
@@ -182,31 +183,35 @@ const Dashboard: React.FC = () => {
               </div>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex max-w-full items-center gap-2 overflow-x-auto pb-1 md:pb-0">
             <Button
-              variant="outline"
+              variant={activeTab === "overview" ? "default" : "outline"}
               size="sm"
+              aria-pressed={activeTab === "overview"}
               onClick={() => setActiveTab("overview")}
             >
               Overview
             </Button>
             <Button
-              variant="outline"
+              variant={activeTab === "expenses" ? "default" : "outline"}
               size="sm"
+              aria-pressed={activeTab === "expenses"}
               onClick={() => setActiveTab("expenses")}
             >
               Expenses
             </Button>
             <Button
-              variant="outline"
+              variant={activeTab === "settle" ? "default" : "outline"}
               size="sm"
+              aria-pressed={activeTab === "settle"}
               onClick={() => setActiveTab("settle")}
             >
               Smart Settle
             </Button>
             <Button
-              variant="outline"
+              variant={activeTab === "settlements" ? "default" : "outline"}
               size="sm"
+              aria-pressed={activeTab === "settlements"}
               onClick={() => setActiveTab("settlements")}
             >
               Settlements
@@ -214,7 +219,7 @@ const Dashboard: React.FC = () => {
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto p-6 bg-slate-50">
+        <main className="flex-1 overflow-y-auto bg-canvas p-6">
           {toast && (
             <Toast
               message={toast.message}
@@ -223,10 +228,15 @@ const Dashboard: React.FC = () => {
             />
           )}
           {!activeGroup ? (
-            <div className="flex h-full min-h-64 flex-col items-center justify-center gap-4 text-slate-500">
-              <p className="text-sm">Select a group to get started</p>
+            <div className="flex h-full min-h-64 flex-col items-center justify-center gap-3 rounded-2xl border border-border bg-surface p-8 text-center shadow-card">
+              <h2 className="text-xl font-semibold text-brand">
+                Select a group to get started
+              </h2>
+              <p className="text-sm text-muted">
+                Create a group to start sharing expenses.
+              </p>
               <Button
-                variant="emerald"
+                variant="default"
                 onClick={() => setCreateGroupOpen(true)}
               >
                 <Plus size={16} /> Create Group
