@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useAuth } from "../../context/AuthContext";
+import { useAuth } from "../../context/useAuth";
 import { groupsApi } from "../../api/groups";
 import type { GroupResponse } from "../../types";
 import { Sidebar } from "../../components/layout/Sidebar";
@@ -52,7 +52,8 @@ const Dashboard: React.FC = () => {
     message: string;
     type: "error" | "success";
   } | null>(null);
-  const [loading, setLoading] = React.useState(false);
+  const [groupsLoaded, setGroupsLoaded] = React.useState(false);
+  const loading = !groupsLoaded;
 
   React.useEffect(() => {
     const desktopQuery = window.matchMedia("(min-width: 768px)");
@@ -65,26 +66,28 @@ const Dashboard: React.FC = () => {
       desktopQuery.removeEventListener("change", syncSidebarWithViewport);
   }, []);
 
-  const loadGroups = async () => {
-    setLoading(true);
-    try {
-      const data = await groupsApi.list();
-      setGroups(data);
-      if (data.length > 0 && !activeGroup) {
-        setActiveGroup(data[0]);
-      }
-    } catch (err: any) {
-      setToast({
-        message: err.message || "Failed to load groups",
-        type: "error",
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
-
   React.useEffect(() => {
-    loadGroups();
+    let active = true;
+    groupsApi.list()
+      .then((data) => {
+        if (!active) return;
+        setGroups(data);
+        setActiveGroup((current) => current ?? data[0] ?? null);
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setToast({
+            message: err instanceof Error ? err.message : "Failed to load groups",
+            type: "error",
+          });
+        }
+      })
+      .finally(() => {
+        if (active) setGroupsLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleCreateGroup = async (data: {

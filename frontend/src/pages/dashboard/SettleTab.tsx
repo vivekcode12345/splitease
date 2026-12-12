@@ -13,6 +13,8 @@ interface SettleTabProps {
 
 const SettleTab: React.FC<SettleTabProps> = ({ groupId, refreshKey }) => {
     const [balances, setBalances] = React.useState<BalanceResponse[]>([]);
+    const [reloadKey, setReloadKey] = React.useState(0);
+    const [loadedKey, setLoadedKey] = React.useState<string | null>(null);
     const [simplified, setSimplified] = React.useState<{
         rawTransactionCount: number;
         simplifiedTransactionCount: number;
@@ -22,28 +24,37 @@ const SettleTab: React.FC<SettleTabProps> = ({ groupId, refreshKey }) => {
     const [settleModalOpen, setSettleModalOpen] = React.useState(false);
     const [selectedTransaction, setSelectedTransaction] = React.useState<SimplifiedTransactionDto | null>(null);
     const [notes, setNotes] = React.useState('');
-    const [loading, setLoading] = React.useState(false);
+    const [actionLoading, setActionLoading] = React.useState(false);
     const [toast, setToast] = React.useState<{ message: string; type: 'error' | 'success' } | null>(null);
-
-    const loadData = async () => {
-        setLoading(true);
-        try {
-            const [balData, simpData] = await Promise.all([
-                settlementsApi.getBalances(groupId),
-                settlementsApi.simplifyDebts(groupId),
-            ]);
-            setBalances(balData.members);
-            setSimplified(simpData);
-        } catch (err: any) {
-            setToast({ message: err.message || 'Failed to load balances', type: 'error' });
-        } finally {
-            setLoading(false);
-        }
-    };
+    const requestKey = `${groupId}:${refreshKey}:${reloadKey}`;
+    const loading = actionLoading || loadedKey !== requestKey;
 
     React.useEffect(() => {
-        loadData();
-    }, [groupId, refreshKey]);
+        let active = true;
+        Promise.all([
+            settlementsApi.getBalances(groupId),
+            settlementsApi.simplifyDebts(groupId),
+        ])
+            .then(([balData, simpData]) => {
+                if (!active) return;
+                setBalances(balData.members);
+                setSimplified(simpData);
+            })
+            .catch((err: unknown) => {
+                if (active) {
+                    setToast({
+                        message: err instanceof Error ? err.message : 'Failed to load balances',
+                        type: 'error',
+                    });
+                }
+            })
+            .finally(() => {
+                if (active) setLoadedKey(requestKey);
+            });
+        return () => {
+            active = false;
+        };
+    }, [groupId, requestKey]);
 
     const handleSettle = async (tx: SimplifiedTransactionDto) => {
         setSelectedTransaction(tx);
@@ -59,7 +70,7 @@ const SettleTab: React.FC<SettleTabProps> = ({ groupId, refreshKey }) => {
 
     const confirmSettle = async () => {
         if (!selectedTransaction) return;
-        setLoading(true);
+        setActionLoading(true);
         try {
             await settlementsApi.create(groupId, {
                 payerId: selectedTransaction.fromUserId,
@@ -69,11 +80,11 @@ const SettleTab: React.FC<SettleTabProps> = ({ groupId, refreshKey }) => {
             });
             closeSettleModal();
             setToast({ message: 'Settlement recorded!', type: 'success' });
-            loadData();
+            setReloadKey((key) => key + 1);
         } catch (err: any) {
             setToast({ message: err.message || 'Failed to record settlement', type: 'error' });
         } finally {
-            setLoading(false);
+            setActionLoading(false);
         }
     };
 
@@ -89,7 +100,7 @@ const SettleTab: React.FC<SettleTabProps> = ({ groupId, refreshKey }) => {
                     <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => loadData()}
+                        onClick={() => setReloadKey((key) => key + 1)}
                     >
                         <RefreshCw size={16} /> Recalculate
                     </Button>

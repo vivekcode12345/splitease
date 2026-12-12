@@ -26,6 +26,25 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
     groupId,
     onSuccess,
 }) => {
+    return (
+        <Modal isOpen={isOpen} onClose={onClose} title="Add Expense">
+            {isOpen && (
+                <AddExpenseForm
+                    key={groupId}
+                    onClose={onClose}
+                    groupId={groupId}
+                    onSuccess={onSuccess}
+                />
+            )}
+        </Modal>
+    );
+};
+
+const AddExpenseForm: React.FC<Omit<AddExpenseModalProps, 'isOpen'>> = ({
+    onClose,
+    groupId,
+    onSuccess,
+}) => {
     const [splitType, setSplitType] = React.useState<SplitType>('EQUAL');
     const [selectedParticipants, setSelectedParticipants] = React.useState<Set<number>>(new Set());
     const [splitValues, setSplitValues] = React.useState<Record<number, string>>({});
@@ -37,26 +56,13 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
     });
     const [errors, setErrors] = React.useState<Record<string, string>>({});
     const [loading, setLoading] = React.useState(false);
-    const [loadingMembers, setLoadingMembers] = React.useState(false);
+    const [loadingMembers, setLoadingMembers] = React.useState(true);
     const [members, setMembers] = React.useState<{ id: number; name: string }[]>([]);
     const [toast, setToast] = React.useState<{ message: string; type: 'error' | 'success' } | null>(null);
 
     React.useEffect(() => {
-        if (!isOpen) {
-            setForm({ description: '', totalAmount: '', category: 'Food', paidBy: 0 });
-            setSelectedParticipants(new Set());
-            setSplitValues({});
-            setErrors({});
-            setSplitType('EQUAL');
-            setMembers([]);
-            setToast(null);
-            return;
-        }
-
         let active = true;
         const loadMembers = async () => {
-            setLoadingMembers(true);
-            setToast(null);
             try {
                 const group = await groupsApi.get(groupId);
                 const loadedMembers = (group.members ?? []).map((member) => ({
@@ -88,7 +94,7 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
         return () => {
             active = false;
         };
-    }, [groupId, isOpen]);
+    }, [groupId]);
 
     const handleSplitTypeChange = (type: SplitType) => {
         setSplitType(type);
@@ -193,7 +199,7 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
     };
 
     return (
-        <Modal isOpen={isOpen} onClose={onClose} title="Add Expense">
+        <>
             {toast && (
                 <Toast
                     message={toast.message}
@@ -324,7 +330,7 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                     </Button>
                 </div>
             </form>
-        </Modal>
+        </>
     );
 };
 

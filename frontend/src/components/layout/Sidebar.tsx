@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/useAuth';
 import { LogOut, Users, Plus, LogIn, X } from 'lucide-react';
 
 interface GroupOption {

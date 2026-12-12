@@ -14,32 +14,41 @@ interface ExpensesTabProps {
 const ExpensesTab: React.FC<ExpensesTabProps> = ({ groupId, refreshKey }) => {
     const [expenses, setExpenses] = React.useState<ExpenseResponse[]>([]);
     const [modalOpen, setModalOpen] = React.useState(false);
-    const [loading, setLoading] = React.useState(false);
+    const [reloadKey, setReloadKey] = React.useState(0);
+    const [loadedKey, setLoadedKey] = React.useState<string | null>(null);
     const [expandedExpense, setExpandedExpense] = React.useState<number | null>(null);
     const [toast, setToast] = React.useState<{ message: string; type: 'error' | 'success' } | null>(null);
-
-    const loadData = async () => {
-        setLoading(true);
-        try {
-            const data = await expensesApi.list(groupId);
-            setExpenses(data);
-        } catch (err: any) {
-            setToast({ message: err.message || 'Failed to load expenses', type: 'error' });
-        } finally {
-            setLoading(false);
-        }
-    };
+    const requestKey = `${groupId}:${refreshKey}:${reloadKey}`;
+    const loading = loadedKey !== requestKey;
 
     React.useEffect(() => {
-        loadData();
-    }, [groupId, refreshKey]);
+        let active = true;
+        expensesApi.list(groupId)
+            .then((data) => {
+                if (active) setExpenses(data);
+            })
+            .catch((err: unknown) => {
+                if (active) {
+                    setToast({
+                        message: err instanceof Error ? err.message : 'Failed to load expenses',
+                        type: 'error',
+                    });
+                }
+            })
+            .finally(() => {
+                if (active) setLoadedKey(requestKey);
+            });
+        return () => {
+            active = false;
+        };
+    }, [groupId, requestKey]);
 
     const handleDelete = async (expenseId: number) => {
         if (!window.confirm('Delete this expense?')) return;
         try {
             await expensesApi.delete(groupId, expenseId);
             setToast({ message: 'Expense deleted', type: 'success' });
-            loadData();
+            setReloadKey((key) => key + 1);
         } catch (err: any) {
             setToast({ message: err.message || 'Failed to delete', type: 'error' });
         }
@@ -139,7 +148,7 @@ const ExpensesTab: React.FC<ExpensesTabProps> = ({ groupId, refreshKey }) => {
                 onClose={() => setModalOpen(false)}
                 onSuccess={() => {
                     setModalOpen(false);
-                    loadData();
+                    setReloadKey((key) => key + 1);
                     setToast({ message: 'Expense created successfully!', type: 'success' });
                 }}
                 groupId={groupId}

@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useNavigate, Link } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/useAuth";
 import { authApi } from "../api/auth";
 import { Input } from "../components/ui/Input";
 import { Button } from "../components/ui/Button";

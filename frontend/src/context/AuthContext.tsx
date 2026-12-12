@@ -1,6 +1,4 @@
 import {
-  createContext,
-  useContext,
   useState,
   useEffect,
   useCallback,
@@ -9,25 +7,14 @@ import {
 import { authApi } from "../api/auth";
 import { setToken, removeToken, getToken } from "../api/client";
 import type { UserInfo } from "../types";
-
-interface AuthContextType {
-  user: UserInfo | null;
-  token: string | null;
-  isLoading: boolean;
-  isAuthenticated: boolean;
-  login: (token: string, user: UserInfo) => void;
-  register: (token: string, user: UserInfo) => void;
-  logout: () => void;
-  fetchUser: () => Promise<void>;
-}
-
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
+import { AuthContext } from "./AuthContextDefinition";
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<UserInfo | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(() => Boolean(getToken()));
 
   const token = getToken();
+  const loading = Boolean(token) && isLoading;
 
   const isAuthenticated = !!token && !!user;
 
@@ -47,13 +34,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     window.location.href = "/login";
   }, []);
 
+  const fetchUserData = useCallback(() => authApi.me(), []);
+
   const fetchUser = useCallback(async () => {
-    if (!token) {
-      setIsLoading(false);
-      return;
-    }
+    if (!token) return;
     try {
-      const userData = await authApi.me();
+      const userData = await fetchUserData();
       setUser(userData);
     } catch {
       removeToken();
@@ -61,13 +47,30 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     } finally {
       setIsLoading(false);
     }
-  }, [token]);
+  }, [fetchUserData, token]);
 
   useEffect(() => {
-    fetchUser();
-  }, [fetchUser]);
+    if (!token) return;
+    let active = true;
+    fetchUserData()
+      .then((userData) => {
+        if (active) setUser(userData);
+      })
+      .catch(() => {
+        if (active) {
+          removeToken();
+          setUser(null);
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fetchUserData, token]);
 
-  if (isLoading) {
+  if (loading) {
     return null;
   }
 
@@ -76,7 +79,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       value={{
         user,
         token,
-        isLoading,
+        isLoading: loading,
         isAuthenticated,
         login,
         register,
@@ -87,12 +90,4 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       {children}
     </AuthContext.Provider>
   );
-};
-
-export const useAuth = () => {
-  const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error("useAuth must be used within an AuthProvider");
-  }
-  return context;
 };

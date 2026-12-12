@@ -9,23 +9,30 @@ interface SettlementsTabProps {
 
 const SettlementsTab: React.FC<SettlementsTabProps> = ({ groupId }) => {
     const [settlements, setSettlements] = React.useState<SettlementResponse[]>([]);
-    const [loading, setLoading] = React.useState(true);
+    const [loadedGroupId, setLoadedGroupId] = React.useState<number | null>(null);
     const [toast, setToast] = React.useState<{ message: string; type: 'error' | 'success' } | null>(null);
-
-    const loadData = async () => {
-        setLoading(true);
-        try {
-            const data = await settlementsApi.list(groupId);
-            setSettlements(data);
-        } catch (err: any) {
-            setToast({ message: err.message || 'Failed to load settlements', type: 'error' });
-        } finally {
-            setLoading(false);
-        }
-    };
+    const loading = loadedGroupId !== groupId;
 
     React.useEffect(() => {
-        loadData();
+        let active = true;
+        settlementsApi.list(groupId)
+            .then((data) => {
+                if (active) setSettlements(data);
+            })
+            .catch((err: unknown) => {
+                if (active) {
+                    setToast({
+                        message: err instanceof Error ? err.message : 'Failed to load settlements',
+                        type: 'error',
+                    });
+                }
+            })
+            .finally(() => {
+                if (active) setLoadedGroupId(groupId);
+            });
+        return () => {
+            active = false;
+        };
     }, [groupId]);
 
     if (loading) return <div className="text-muted">Loading settlements...</div>;

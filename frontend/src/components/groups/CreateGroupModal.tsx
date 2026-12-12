@@ -15,6 +15,16 @@ const CreateGroupModal: React.FC<CreateGroupModalProps> = ({
   onClose,
   onSuccess,
 }) => {
+  return (
+    <Modal isOpen={isOpen} onClose={onClose} title="Create Group">
+      {isOpen && <CreateGroupForm onSuccess={onSuccess} />}
+    </Modal>
+  );
+};
+
+const CreateGroupForm: React.FC<Pick<CreateGroupModalProps, "onSuccess">> = ({
+  onSuccess,
+}) => {
   const [form, setForm] = React.useState<{ name: string; description: string }>(
     {
       name: "",
@@ -27,13 +37,6 @@ const CreateGroupModal: React.FC<CreateGroupModalProps> = ({
     message: string;
     type: "error" | "success";
   } | null>(null);
-
-  React.useEffect(() => {
-    if (!isOpen) {
-      setForm({ name: "", description: "" });
-      setErrors({});
-    }
-  }, [isOpen]);
 
   const validate = (): boolean => {
     const newErrors: Record<string, string> = {};
@@ -62,7 +65,7 @@ const CreateGroupModal: React.FC<CreateGroupModalProps> = ({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Create Group">
+    <>
       {toast && (
         <Toast
           message={toast.message}
@@ -91,7 +94,7 @@ const CreateGroupModal: React.FC<CreateGroupModalProps> = ({
           {loading ? "Creating..." : "Create Group"}
         </Button>
       </form>
-    </Modal>
+    </>
   );
 };
 

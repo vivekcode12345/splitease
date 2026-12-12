@@ -1,12 +1,5 @@
 import axios from "axios";
-import type { AxiosError } from "axios";
-import type { InternalAxiosRequestConfig } from "axios";
-
-import { getToken, setToken, removeToken } from "./client";
-
-const API_BASE = "http://localhost:8080/api";
-
-const TOKEN_KEY = "splitease_token";
+import apiClient, { API_BASE, setToken } from "./client";
 
 export const authApi = {
   login: async (data: { email: string; password: string }) => {
@@ -24,11 +17,7 @@ export const authApi = {
   },
 
   me: async () => {
-    const res = await axios.get(`${API_BASE}/auth/me`, {
-      headers: {
-        Authorization: `Bearer ${localStorage.getItem(TOKEN_KEY)}`,
-      },
-    });
+    const res = await apiClient.get("/auth/me");
     return res.data;
   },
 };

@@ -15,6 +15,16 @@ const JoinGroupModal: React.FC<JoinGroupModalProps> = ({
   onClose,
   onSuccess,
 }) => {
+  return (
+    <Modal isOpen={isOpen} onClose={onClose} title="Join Group via Invite Code">
+      {isOpen && <JoinGroupForm onSuccess={onSuccess} />}
+    </Modal>
+  );
+};
+
+const JoinGroupForm: React.FC<Pick<JoinGroupModalProps, "onSuccess">> = ({
+  onSuccess,
+}) => {
   const [form, setForm] = React.useState<{ inviteCode: string }>({
     inviteCode: "",
   });
@@ -24,13 +34,6 @@ const JoinGroupModal: React.FC<JoinGroupModalProps> = ({
     message: string;
     type: "error" | "success";
   } | null>(null);
-
-  React.useEffect(() => {
-    if (!isOpen) {
-      setForm({ inviteCode: "" });
-      setErrors({});
-    }
-  }, [isOpen]);
 
   const validate = (): boolean => {
     const newErrors: Record<string, string> = {};
@@ -58,7 +61,7 @@ const JoinGroupModal: React.FC<JoinGroupModalProps> = ({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Join Group via Invite Code">
+    <>
       {toast && (
         <Toast
           message={toast.message}
@@ -86,7 +89,7 @@ const JoinGroupModal: React.FC<JoinGroupModalProps> = ({
           {loading ? "Joining..." : "Join Group"}
         </Button>
       </form>
-    </Modal>
+    </>
   );
 };
 
