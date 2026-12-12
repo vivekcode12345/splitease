@@ -192,6 +192,9 @@
                                         <include>com.splitease.expense*</include>
                                         <include>com.splitease.settlement*</include>
                                         <include>com.splitease.group*</include>
+                                        <include>com.splitease.security*</include>
+                                        <include>com.splitease.common.idempotency*</include>
+                                        <include>com.splitease.common.exception*</include>
                                     </includes>
                                     <limits>
                                         <limit>
