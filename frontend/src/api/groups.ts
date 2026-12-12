@@ -1,4 +1,5 @@
 import axios, { AxiosError } from "./client";
+import type { GroupResponse } from "../types";
 
 export const groupsApi = {
   list: async (): Promise<any> => {
@@ -16,7 +17,7 @@ export const groupsApi = {
     return res.data;
   },
 
-  get: async (groupId: number) => {
+  get: async (groupId: number): Promise<GroupResponse> => {
     const res = await axios.get(`/v1/groups/${groupId}`);
     return res.data;
   },

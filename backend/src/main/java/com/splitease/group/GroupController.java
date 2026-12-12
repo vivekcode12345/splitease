@@ -17,7 +17,7 @@ import java.security.SecureRandom;
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/v1/groups")
+@RequestMapping("/v1/groups")
 @RequiredArgsConstructor
 @SuppressWarnings("null")
 public class GroupController {

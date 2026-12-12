@@ -17,7 +17,7 @@ const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children }) => {
         onClick={onClose}
       />
       <div className="relative w-full max-w-md mx-4">
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xl p-6">
+        <div className="max-h-[90vh] overflow-y-auto bg-white rounded-xl border border-slate-200 shadow-xl p-6">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-lg font-semibold text-slate-900">{title}</h3>
             <button

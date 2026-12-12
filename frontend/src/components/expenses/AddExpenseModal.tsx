@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { expensesApi } from '../../api/expenses';
-import type { CreateExpenseRequest, CreateExpenseSplitRequest } from '../../types';
+import { groupsApi } from '../../api/groups';
+import type { CreateExpenseRequest, SplitType } from '../../types';
 import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
@@ -10,17 +11,10 @@ interface AddExpenseModalProps {
     isOpen: boolean;
     onClose: () => void;
     groupId: number;
-    onSuccess: (data: {
-        description: string;
-        totalAmount: number;
-        splitType: 'EQUAL' | 'EXACT' | 'PERCENTAGE';
-        category: string;
-        paidBy: number;
-        splits: CreateExpenseSplitRequest[];
-    }) => void;
+    onSuccess: () => void;
 }
 
-const SplitTypeLabels: Record<string, string> = {
+const SplitTypeLabels: Record<SplitType, string> = {
     EQUAL: 'Equal Split',
     EXACT: 'Exact Amounts',
     PERCENTAGE: 'Percentage Split',
@@ -29,94 +23,136 @@ const SplitTypeLabels: Record<string, string> = {
 const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
     isOpen,
     onClose,
+    groupId,
     onSuccess,
 }) => {
-    const [splitType, setSplitType] = React.useState<'EQUAL' | 'EXACT' | 'PERCENTAGE'>('EQUAL');
+    const [splitType, setSplitType] = React.useState<SplitType>('EQUAL');
     const [selectedParticipants, setSelectedParticipants] = React.useState<Set<number>>(new Set());
-    const [splits, setSplits] = React.useState<CreateExpenseSplitRequest[]>([]);
-    const [form, setForm] = React.useState<{
-        description: string;
-        totalAmount: number;
-        category: string;
-        paidBy: number;
-    }>({ description: '', totalAmount: 0, category: 'Food', paidBy: 0 });
+    const [splitValues, setSplitValues] = React.useState<Record<number, string>>({});
+    const [form, setForm] = React.useState({
+        description: '',
+        totalAmount: '',
+        category: 'Food',
+        paidBy: 0,
+    });
     const [errors, setErrors] = React.useState<Record<string, string>>({});
     const [loading, setLoading] = React.useState(false);
+    const [loadingMembers, setLoadingMembers] = React.useState(false);
     const [members, setMembers] = React.useState<{ id: number; name: string }[]>([]);
     const [toast, setToast] = React.useState<{ message: string; type: 'error' | 'success' } | null>(null);
 
     React.useEffect(() => {
         if (!isOpen) {
-            setForm({ description: '', totalAmount: 0, category: 'Food', paidBy: 0 });
+            setForm({ description: '', totalAmount: '', category: 'Food', paidBy: 0 });
             setSelectedParticipants(new Set());
-            setSplits([]);
+            setSplitValues({});
             setErrors({});
             setSplitType('EQUAL');
-            if (onClose) onClose();
-        }
-    }, [isOpen]);
-
-    const updateSplitsForEqual = () => {
-        const ids = Array.from(selectedParticipants);
-        if (ids.length === 0 || !form.totalAmount) {
-            setSplits([]);
+            setMembers([]);
+            setToast(null);
             return;
         }
-        const total = form.totalAmount;
-        const share = total / ids.length;
-        setSplits(
-            ids.map((id) => ({
-                userId: id,
-                owedAmount: Number(share.toFixed(2)),
-            }))
-        );
-    };
 
-    const handleSplitTypeChange = (type: 'EQUAL' | 'EXACT' | 'PERCENTAGE') => {
+        let active = true;
+        const loadMembers = async () => {
+            setLoadingMembers(true);
+            setToast(null);
+            try {
+                const group = await groupsApi.get(groupId);
+                const loadedMembers = (group.members ?? []).map((member) => ({
+                    id: member.userId,
+                    name: member.name,
+                }));
+                if (!active) return;
+
+                setMembers(loadedMembers);
+                setSelectedParticipants(new Set(loadedMembers.map((member) => member.id)));
+                setSplitValues(Object.fromEntries(loadedMembers.map((member) => [member.id, '0'])));
+                setForm((current) => ({
+                    ...current,
+                    paidBy: loadedMembers[0]?.id ?? 0,
+                }));
+            } catch (error) {
+                if (active) {
+                    setToast({
+                        message: error instanceof Error ? error.message : 'Failed to load group members',
+                        type: 'error',
+                    });
+                }
+            } finally {
+                if (active) setLoadingMembers(false);
+            }
+        };
+
+        void loadMembers();
+        return () => {
+            active = false;
+        };
+    }, [groupId, isOpen]);
+
+    const handleSplitTypeChange = (type: SplitType) => {
         setSplitType(type);
-        if (type === 'EQUAL') {
-            updateSplitsForEqual();
-        } else {
-            setSplits(
-                Array.from(selectedParticipants).map((id) => ({
-                    userId: id,
-                    owedAmount: type === 'EXACT' ? Number('') : undefined,
-                    percentage: type === 'PERCENTAGE' ? Number('0') : undefined,
-                }))
-            );
-        }
-    };
-
-    const toggleParticipant = (userId: number) => {
-        setSelectedParticipants((prev) => {
-            const next = new Set(prev);
-            if (next.has(userId)) next.delete(userId);
-            else next.add(userId);
+        setSplitValues((current) => {
+            const next = { ...current };
+            for (const userId of selectedParticipants) {
+                next[userId] = '0';
+            }
             return next;
         });
-        if (splitType === 'EQUAL') updateSplitsForEqual();
+    };
+
+    const toggleParticipant = (userId: number, selected: boolean) => {
+        setSelectedParticipants((current) => {
+            const next = new Set(current);
+            if (selected) next.add(userId);
+            else next.delete(userId);
+            return next;
+        });
+        setSplitValues((current) => {
+            const next = { ...current };
+            if (selected) next[userId] = '0';
+            else delete next[userId];
+            return next;
+        });
     };
 
     const validateForm = (): boolean => {
         const newErrors: Record<string, string> = {};
-        if (!form.description) newErrors.description = 'Description is required';
-        if (form.totalAmount <= 0) newErrors.totalAmount = 'Amount must be greater than 0';
-        if (!form.category) newErrors.category = 'Category is required';
-        if (!form.paidBy) newErrors.paidBy = 'Payer is required';
-        if (splits.length === 0) newErrors.splits = 'At least one participant required';
+        const totalAmount = Number(form.totalAmount);
+        const participantIds = Array.from(selectedParticipants);
 
-        if (splitType === 'EXACT') {
-            const sum = splits.reduce((acc, s) => acc + Number(s.owedAmount || 0), 0);
-            const total = form.totalAmount;
-            if (Math.abs(sum - total) > 0.01) {
-                newErrors.splits = `Split amounts must total ₹${total.toFixed(2)} (current: ₹${sum.toFixed(2)})`;
+        if (!form.description.trim()) newErrors.description = 'Description is required';
+        if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
+            newErrors.totalAmount = 'Amount must be greater than 0';
+        }
+        if (!form.category.trim()) newErrors.category = 'Category is required';
+        if (!form.paidBy) newErrors.paidBy = 'Payer is required';
+        if (participantIds.length === 0) newErrors.splits = 'At least one participant is required';
+
+        if (splitType === 'EXACT' && participantIds.length > 0) {
+            const amounts = participantIds.map((id) => Number(splitValues[id] ?? ''));
+            if (amounts.some((amount) => !Number.isFinite(amount) || amount < 0)) {
+                newErrors.splits = 'Enter a valid non-negative amount for each participant';
+            } else {
+                const sumInCents = amounts.reduce((sum, amount) => sum + Math.round(amount * 100), 0);
+                if (sumInCents !== Math.round(totalAmount * 100)) {
+                    newErrors.splits = `Split amounts must total ₹${totalAmount.toFixed(2)}`;
+                }
             }
         }
 
-        if (splitType === 'PERCENTAGE') {
-            const sum = splits.reduce((acc, s) => acc + Number(s.percentage || 0), 0);
-            if (Math.abs(sum - 100) > 0.01) {
-                newErrors.splits = `Percentages must total 100% (current: ${sum.toFixed(2)}%)`;
+        if (splitType === 'PERCENTAGE' && participantIds.length > 0) {
+            const percentages = participantIds.map((id) => Number(splitValues[id] ?? ''));
+            if (percentages.some((percentage) => !Number.isFinite(percentage) || percentage < 0 || percentage > 100)) {
+                newErrors.splits = 'Enter a percentage from 0 to 100 for each participant';
+            } else {
+                const sumInHundredths = percentages.reduce(
+                    (sum, percentage) => sum + Math.round(percentage * 100),
+                    0,
+                );
+                if (sumInHundredths !== 10000) {
+                    newErrors.splits = 'Percentages must total 100%';
+                }
             }
         }
 
@@ -124,48 +160,170 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
         return Object.keys(newErrors).length === 0;
     };
 
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
+    const handleSubmit = async (event: React.FormEvent) => {
+        event.preventDefault();
         if (!validateForm()) return;
 
         setLoading(true);
         try {
+            const splits = Array.from(selectedParticipants).map((userId) => ({
+                userId,
+                ...(splitType === 'EXACT' && { owedAmount: Number(splitValues[userId]) }),
+                ...(splitType === 'PERCENTAGE' && { percentage: Number(splitValues[userId]) }),
+            }));
             const request: CreateExpenseRequest = {
-                description: form.description,
-                totalAmount: form.totalAmount,
+                description: form.description.trim(),
+                totalAmount: Number(form.totalAmount),
                 splitType,
-                category: form.category,
-                paidById: form.paidBy,
-                splits: splits.map((s) => ({
-                    userId: s.userId,
-                    owedAmount:
-                        splitType === 'EXACT' ? s.owedAmount : undefined,
-                    percentage:
-                        splitType === 'PERCENTAGE' ? s.percentage : undefined,
-                })),
-            };
-            await expensesApi.create(request);
-            onSuccess?.({
-                description: form.description,
-                totalAmount: form.totalAmount,
-                splitType,
-                category: form.category,
+                category: form.category.trim(),
                 paidBy: form.paidBy,
-                splits: splits.map((s) => ({
-                    userId: s.userId,
-                    owedAmount: splitType === 'EXACT' ? s.owedAmount : undefined,
-                    percentage: splitType === 'PERCENTAGE' ? s.percentage : undefined,
-                }))
-            })
-        } catch (err: any) {
+                splits,
+            };
+
+            await expensesApi.create(groupId, request);
+            onSuccess();
+        } catch (error) {
             setToast({
-                message: err.message || 'Failed to create expense',
+                message: error instanceof Error ? error.message : 'Failed to create expense',
                 type: 'error',
             });
         } finally {
             setLoading(false);
         }
     };
-}
+
+    return (
+        <Modal isOpen={isOpen} onClose={onClose} title="Add Expense">
+            {toast && (
+                <Toast
+                    message={toast.message}
+                    type={toast.type}
+                    onClose={() => setToast(null)}
+                />
+            )}
+            <form onSubmit={handleSubmit} className="space-y-3">
+                <Input
+                    label="Description"
+                    value={form.description}
+                    onChange={(event) => setForm({ ...form, description: event.target.value })}
+                    error={errors.description}
+                    maxLength={255}
+                />
+                <Input
+                    label="Total Amount (₹)"
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={form.totalAmount}
+                    onChange={(event) => setForm({ ...form, totalAmount: event.target.value })}
+                    error={errors.totalAmount}
+                />
+                <Input
+                    label="Category"
+                    value={form.category}
+                    onChange={(event) => setForm({ ...form, category: event.target.value })}
+                    error={errors.category}
+                    maxLength={50}
+                />
+
+                <div>
+                    <label className="mb-1 block text-sm font-medium text-slate-700" htmlFor="expense-payer">
+                        Paid by
+                    </label>
+                    <select
+                        id="expense-payer"
+                        value={form.paidBy || ''}
+                        onChange={(event) => setForm({ ...form, paidBy: Number(event.target.value) })}
+                        className="h-10 w-full rounded-md border border-slate-200 bg-slate-50 px-3 text-sm"
+                        disabled={loadingMembers || members.length === 0}
+                    >
+                        <option value="" disabled>Select a payer</option>
+                        {members.map((member) => (
+                            <option key={member.id} value={member.id}>{member.name}</option>
+                        ))}
+                    </select>
+                    {errors.paidBy && <p className="mt-1 text-xs text-rose-600">{errors.paidBy}</p>}
+                </div>
+
+                <div>
+                    <label className="mb-1 block text-sm font-medium text-slate-700" htmlFor="expense-split-type">
+                        Split type
+                    </label>
+                    <select
+                        id="expense-split-type"
+                        value={splitType}
+                        onChange={(event) => {
+                            const value = event.target.value;
+                            if (value === 'EQUAL' || value === 'EXACT' || value === 'PERCENTAGE') {
+                                handleSplitTypeChange(value);
+                            }
+                        }}
+                        className="h-10 w-full rounded-md border border-slate-200 bg-slate-50 px-3 text-sm"
+                    >
+                        {Object.entries(SplitTypeLabels).map(([value, label]) => (
+                            <option key={value} value={value}>{label}</option>
+                        ))}
+                    </select>
+                </div>
+
+                <fieldset className="space-y-2">
+                    <legend className="mb-1 text-sm font-medium text-slate-700">Split with</legend>
+                    {loadingMembers ? (
+                        <p className="text-sm text-slate-500">Loading group members...</p>
+                    ) : members.length === 0 ? (
+                        <p className="text-sm text-slate-500">No group members available.</p>
+                    ) : (
+                        <div className="max-h-40 space-y-3 overflow-y-auto">
+                            {members.map((member) => {
+                                const selected = selectedParticipants.has(member.id);
+                                return (
+                                    <div key={member.id} className="rounded-md border border-slate-200 p-3">
+                                        <label className="flex items-center gap-2 text-sm text-slate-700">
+                                            <input
+                                                type="checkbox"
+                                                checked={selected}
+                                                onChange={(event) => toggleParticipant(member.id, event.target.checked)}
+                                                className="accent-emerald-600"
+                                            />
+                                            {member.name}
+                                        </label>
+                                        {selected && splitType !== 'EQUAL' && (
+                                            <Input
+                                                label={splitType === 'EXACT' ? 'Amount owed (₹)' : 'Percentage (%)'}
+                                                type="number"
+                                                min="0"
+                                                max={splitType === 'PERCENTAGE' ? '100' : undefined}
+                                                step="0.01"
+                                                value={splitValues[member.id] ?? '0'}
+                                                onChange={(event) => setSplitValues({
+                                                    ...splitValues,
+                                                    [member.id]: event.target.value,
+                                                })}
+                                            />
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+                    {errors.splits && <p className="text-xs text-rose-600">{errors.splits}</p>}
+                </fieldset>
+
+                <div className="flex justify-end gap-2 pt-2">
+                    <Button type="button" variant="outline" onClick={onClose}>
+                        Cancel
+                    </Button>
+                    <Button
+                        type="submit"
+                        variant="emerald"
+                        disabled={loading || loadingMembers || members.length === 0}
+                    >
+                        {loading ? 'Saving...' : 'Create Expense'}
+                    </Button>
+                </div>
+            </form>
+        </Modal>
+    );
+};
 
 export { AddExpenseModal };

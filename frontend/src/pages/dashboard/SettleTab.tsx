@@ -20,6 +20,7 @@ const SettleTab: React.FC<SettleTabProps> = ({ groupId }) => {
     } | null>(null);
     const [settleModalOpen, setSettleModalOpen] = React.useState(false);
     const [selectedTransaction, setSelectedTransaction] = React.useState<SimplifiedTransactionDto | null>(null);
+    const [notes, setNotes] = React.useState('');
     const [loading, setLoading] = React.useState(false);
     const [toast, setToast] = React.useState<{ message: string; type: 'error' | 'success' } | null>(null);
 
@@ -45,21 +46,27 @@ const SettleTab: React.FC<SettleTabProps> = ({ groupId }) => {
 
     const handleSettle = async (tx: SimplifiedTransactionDto) => {
         setSelectedTransaction(tx);
+        setNotes('');
         setSettleModalOpen(true);
     };
 
-    const confirmSettle = async (notes: string) => {
+    const closeSettleModal = () => {
+        setSettleModalOpen(false);
+        setSelectedTransaction(null);
+        setNotes('');
+    };
+
+    const confirmSettle = async () => {
         if (!selectedTransaction) return;
         setLoading(true);
         try {
             await settlementsApi.create(groupId, {
                 payerId: selectedTransaction.fromUserId,
                 payeeId: selectedTransaction.toUserId,
-                amount: selectedTransaction.amount,
+                amount: Number(selectedTransaction.amount),
                 notes: notes || undefined,
             });
-            setSettleModalOpen(false);
-            setSelectedTransaction(null);
+            closeSettleModal();
             setToast({ message: 'Settlement recorded!', type: 'success' });
             loadData();
         } catch (err: any) {
@@ -118,7 +125,11 @@ const SettleTab: React.FC<SettleTabProps> = ({ groupId }) => {
                     <h2 className="text-lg font-bold text-slate-900">Simplified Payments</h2>
                 </div>
                 <div className="divide-y divide-slate-100">
-                    {simplified?.transactions.length === 0 ? (
+                    {!simplified ? (
+                        <div className="p-8 text-center text-slate-500">
+                            <p>Debt summary is unavailable.</p>
+                        </div>
+                    ) : simplified.transactions.length === 0 ? (
                         <div className="p-8 text-center text-slate-500">
                             <p>All debts are settled! No payments needed.</p>
                         </div>
@@ -189,6 +200,58 @@ const SettleTab: React.FC<SettleTabProps> = ({ groupId }) => {
                     ))}
                 </div>
             </div>
+
+            <Modal
+                isOpen={settleModalOpen}
+                onClose={closeSettleModal}
+                title="Record Settlement"
+            >
+                {selectedTransaction && (
+                    <div className="space-y-4">
+                        <p className="text-sm text-slate-600">
+                            Confirm that {selectedTransaction.fromUserName} paid{' '}
+                            {selectedTransaction.toUserName}{' '}
+                            <span className="font-semibold text-slate-900">
+                                ₹{parseFloat(selectedTransaction.amount).toLocaleString()}
+                            </span>.
+                        </p>
+                        <div>
+                            <label
+                                htmlFor="settlement-notes"
+                                className="mb-1 block text-sm font-medium text-slate-700"
+                            >
+                                Notes (optional)
+                            </label>
+                            <textarea
+                                id="settlement-notes"
+                                value={notes}
+                                onChange={(event) => setNotes(event.target.value)}
+                                maxLength={500}
+                                rows={3}
+                                className="w-full rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                            />
+                        </div>
+                        <div className="flex justify-end gap-2">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={closeSettleModal}
+                                disabled={loading}
+                            >
+                                Cancel
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="emerald"
+                                onClick={confirmSettle}
+                                disabled={loading}
+                            >
+                                {loading ? 'Recording...' : 'Confirm Settlement'}
+                            </Button>
+                        </div>
+                    </div>
+                )}
+            </Modal>
         </div>
     );
 };

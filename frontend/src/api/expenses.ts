@@ -1,37 +1,19 @@
 import axios, { AxiosError } from "./client";
-
-const API_BASE = "http://localhost:8080/api";
+import type { CreateExpenseRequest } from "../types";
 
 export const expensesApi = {
-  create: async (data: {
-    description: string;
-    totalAmount: number;
-    paidById: number;
-    splitType: "EQUAL" | "EXACT" | "PERCENTAGE";
-    category: string;
-    splits: { userId: number; owedAmount?: number; percentage?: number }[];
-  }) => {
-    const res = await axios.post(`${API_BASE}/expenses`, data);
+  create: async (groupId: number, data: CreateExpenseRequest) => {
+    const res = await axios.post(`/v1/groups/${groupId}/expenses`, data);
     return res.data;
   },
 
-  list: async (): Promise<any> => {
-    const res = await axios.get(`${API_BASE}/expenses`);
+  list: async (groupId: number): Promise<any> => {
+    const res = await axios.get(`/v1/groups/${groupId}/expenses`);
     return res.data;
   },
 
-  get: async (expenseId: number) => {
-    const res = await axios.get(`${API_BASE}/expenses/${expenseId}`);
-    return res.data;
-  },
-
-  update: async (expenseId: number, data: any) => {
-    const res = await axios.put(`${API_BASE}/expenses/${expenseId}`, data);
-    return res.data;
-  },
-
-  delete: async (expenseId: number) => {
-    const res = await axios.delete(`${API_BASE}/expenses/${expenseId}`);
+  delete: async (groupId: number, expenseId: number) => {
+    const res = await axios.delete(`/v1/groups/${groupId}/expenses/${expenseId}`);
     return res.data;
   },
 };

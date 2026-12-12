@@ -88,7 +88,7 @@ export interface CreateExpenseRequest {
     totalAmount: number;
     splitType: SplitType;
     category: string;
-    paidById: number;
+    paidBy: number;
     splits: CreateExpenseSplitRequest[];
 }
 

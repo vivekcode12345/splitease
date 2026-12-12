@@ -11,7 +11,7 @@ import { SettlementsTab } from "./SettlementsTab";
 import { CreateGroupModal } from "../../components/groups/CreateGroupModal";
 import { JoinGroupModal } from "../../components/groups/JoinGroupModal";
 import { Button } from "../../components/ui/Button";
-import { Copy } from "lucide-react";
+import { Copy, Menu, Plus } from "lucide-react";
 import { Toast } from "../../components/ui/Toast";
 
 type Tab = "overview" | "expenses" | "settle" | "settlements";
@@ -26,11 +26,26 @@ const Dashboard: React.FC = () => {
   const [activeTab, setActiveTab] = React.useState<Tab>("overview");
   const [createGroupOpen, setCreateGroupOpen] = React.useState(false);
   const [joinGroupOpen, setJoinGroupOpen] = React.useState(false);
+  const [isSidebarOpen, setIsSidebarOpen] = React.useState(() =>
+    typeof window !== "undefined" &&
+    window.matchMedia("(min-width: 768px)").matches,
+  );
   const [toast, setToast] = React.useState<{
     message: string;
     type: "error" | "success";
   } | null>(null);
   const [loading, setLoading] = React.useState(false);
+
+  React.useEffect(() => {
+    const desktopQuery = window.matchMedia("(min-width: 768px)");
+    const syncSidebarWithViewport = (event: MediaQueryListEvent) => {
+      setIsSidebarOpen(event.matches);
+    };
+
+    desktopQuery.addEventListener("change", syncSidebarWithViewport);
+    return () =>
+      desktopQuery.removeEventListener("change", syncSidebarWithViewport);
+  }, []);
 
   const loadGroups = async () => {
     setLoading(true);
@@ -96,6 +111,14 @@ const Dashboard: React.FC = () => {
 
   return (
     <div className="flex h-screen bg-slate-50">
+      {isSidebarOpen && (
+        <button
+          type="button"
+          aria-label="Close sidebar"
+          onClick={() => setIsSidebarOpen(false)}
+          className="fixed inset-0 z-30 bg-slate-900/30 md:hidden"
+        />
+      )}
       <Sidebar
         groups={groups.map((g) => ({
           id: g.id,
@@ -113,11 +136,28 @@ const Dashboard: React.FC = () => {
         onCreateGroup={() => setCreateGroupOpen(true)}
         onJoinGroup={() => setJoinGroupOpen(true)}
         onLogout={() => logout()}
+        isOpen={isSidebarOpen}
+        onClose={() => setIsSidebarOpen(false)}
       />
 
-      <div className="flex-1 flex flex-col overflow-hidden">
+      <div
+        className={`relative z-20 flex flex-1 flex-col overflow-hidden transition-[margin] duration-300 ease-in-out ${
+          isSidebarOpen ? "md:ml-64" : "md:ml-0"
+        }`}
+      >
         <header className="h-16 border-b border-slate-200 bg-white px-6 flex items-center justify-between z-20">
           <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={() => setIsSidebarOpen((open) => !open)}
+              aria-controls="dashboard-sidebar"
+              aria-label={isSidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+              aria-expanded={isSidebarOpen}
+              title={isSidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+              className="flex h-9 w-9 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+            >
+              <Menu size={20} />
+            </button>
             <button
               onClick={() => navigate("/login")}
               className="text-slate-500 hover:text-slate-700"
@@ -183,8 +223,14 @@ const Dashboard: React.FC = () => {
             />
           )}
           {!activeGroup ? (
-            <div className="flex flex-col items-center justify-center h-64 text-slate-500">
+            <div className="flex h-full min-h-64 flex-col items-center justify-center gap-4 text-slate-500">
               <p className="text-sm">Select a group to get started</p>
+              <Button
+                variant="emerald"
+                onClick={() => setCreateGroupOpen(true)}
+              >
+                <Plus size={16} /> Create Group
+              </Button>
             </div>
           ) : (
             <>

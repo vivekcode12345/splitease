@@ -15,7 +15,7 @@ const SettlementsTab: React.FC<SettlementsTabProps> = ({ groupId }) => {
     const loadData = async () => {
         setLoading(true);
         try {
-            const data = await settlementsApi.list();
+            const data = await settlementsApi.list(groupId);
             setSettlements(data);
         } catch (err: any) {
             setToast({ message: err.message || 'Failed to load settlements', type: 'error' });

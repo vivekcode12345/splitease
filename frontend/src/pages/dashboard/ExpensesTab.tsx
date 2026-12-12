@@ -20,7 +20,7 @@ const ExpensesTab: React.FC<ExpensesTabProps> = ({ groupId }) => {
 
     const loadData = async () => {
         setLoading && setLoading(true);        try {
-            const data = await expensesApi.list();
+            const data = await expensesApi.list(groupId);
             setExpenses(data);
         } catch (err: any) {
             setToast({ message: err.message || 'Failed to load expenses', type: 'error' });
@@ -36,7 +36,7 @@ const ExpensesTab: React.FC<ExpensesTabProps> = ({ groupId }) => {
     const handleDelete = async (expenseId: number) => {
         if (!window.confirm('Delete this expense?')) return;
         try {
-            await expensesApi.delete(expenseId);
+            await expensesApi.delete(groupId, expenseId);
             setToast({ message: 'Expense deleted', type: 'success' });
             loadData();
         } catch (err: any) {

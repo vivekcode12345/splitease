@@ -1,18 +1,18 @@
 import axios, { AxiosError } from "./client";
 
 export const settlementsApi = {
-  list: async (): Promise<any> => {
-    const res = await axios.get("/v1/settlements");
+  list: async (groupId: number): Promise<any> => {
+    const res = await axios.get(`/v1/groups/${groupId}/settlements`);
     return res.data;
   },
 
-  create: async (data: {
+  create: async (groupId: number, data: {
     payerId: number;
     payeeId: number;
     amount: number;
     notes?: string;
   }) => {
-    const res = await axios.post("/v1/settlements", data);
+    const res = await axios.post(`/v1/groups/${groupId}/settlements`, data);
     return res.data;
   },
 
