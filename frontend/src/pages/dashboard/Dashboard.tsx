@@ -158,13 +158,15 @@ const Dashboard: React.FC = () => {
             >
               <Menu size={20} />
             </button>
-            <button
-              type="button"
-              onClick={() => navigate("/login")}
-              className="text-muted transition-colors hover:text-brand"
-            >
-              ← Back
-            </button>
+            {activeGroup && (
+              <button
+                type="button"
+                onClick={() => navigate("/login")}
+                className="text-muted transition-colors hover:text-brand"
+              >
+                ← Back
+              </button>
+            )}
             <h1 className="truncate text-base font-bold text-brand sm:text-lg">
               {activeGroup?.name || "Select a group"}
             </h1>
@@ -183,40 +185,42 @@ const Dashboard: React.FC = () => {
               </div>
             )}
           </div>
-          <div className="flex max-w-full items-center gap-2 overflow-x-auto pb-1 md:pb-0">
-            <Button
-              variant={activeTab === "overview" ? "default" : "outline"}
-              size="sm"
-              aria-pressed={activeTab === "overview"}
-              onClick={() => setActiveTab("overview")}
-            >
-              Overview
-            </Button>
-            <Button
-              variant={activeTab === "expenses" ? "default" : "outline"}
-              size="sm"
-              aria-pressed={activeTab === "expenses"}
-              onClick={() => setActiveTab("expenses")}
-            >
-              Expenses
-            </Button>
-            <Button
-              variant={activeTab === "settle" ? "default" : "outline"}
-              size="sm"
-              aria-pressed={activeTab === "settle"}
-              onClick={() => setActiveTab("settle")}
-            >
-              Smart Settle
-            </Button>
-            <Button
-              variant={activeTab === "settlements" ? "default" : "outline"}
-              size="sm"
-              aria-pressed={activeTab === "settlements"}
-              onClick={() => setActiveTab("settlements")}
-            >
-              Settlements
-            </Button>
-          </div>
+          {activeGroup && (
+            <div className="flex max-w-full items-center gap-2 overflow-x-auto pb-1 md:pb-0">
+              <Button
+                variant={activeTab === "overview" ? "default" : "outline"}
+                size="sm"
+                aria-pressed={activeTab === "overview"}
+                onClick={() => setActiveTab("overview")}
+              >
+                Overview
+              </Button>
+              <Button
+                variant={activeTab === "expenses" ? "default" : "outline"}
+                size="sm"
+                aria-pressed={activeTab === "expenses"}
+                onClick={() => setActiveTab("expenses")}
+              >
+                Expenses
+              </Button>
+              <Button
+                variant={activeTab === "settle" ? "default" : "outline"}
+                size="sm"
+                aria-pressed={activeTab === "settle"}
+                onClick={() => setActiveTab("settle")}
+              >
+                Smart Settle
+              </Button>
+              <Button
+                variant={activeTab === "settlements" ? "default" : "outline"}
+                size="sm"
+                aria-pressed={activeTab === "settlements"}
+                onClick={() => setActiveTab("settlements")}
+              >
+                Settlements
+              </Button>
+            </div>
+          )}
         </header>
 
         <main className="flex-1 overflow-y-auto bg-canvas p-6">
