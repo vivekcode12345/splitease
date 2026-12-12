@@ -59,6 +59,8 @@ logging:
 app:
   docs:
     enabled: false
+  security:
+    trust-forwarded-headers: false
   jwt:
     secret: ${JWT_SECRET}
     expiration: 86400000 # 24 hours in milliseconds

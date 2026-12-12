@@ -215,7 +215,8 @@ docker-compose.yml       Local MySQL, backend, and frontend stack
 - Passwords are hashed with BCrypt (work factor 12); API access uses stateless JWT bearer tokens.
 - `JWT_SECRET` is required at startup and must be at least 32 bytes. Keep real secrets in an untracked `.env`, never in source control.
 - Request DTOs use Bean Validation, and group membership, settlement, and expense-delete permissions are checked by the backend.
-- Account recovery, email verification, multi-factor authentication, refresh-token rotation, and API rate limiting are not implemented.
+- Failed login and registration attempts are rate-limited in process memory by IP and email. This is single-instance protection only; counters reset on restart and are not shared across instances. Forwarded IP headers are ignored unless `app.security.trust-forwarded-headers=true` is explicitly enabled.
+- Account recovery, email verification, multi-factor authentication, and refresh-token rotation are not implemented.
 
 ## Roadmap
 

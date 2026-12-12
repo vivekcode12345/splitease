@@ -25,6 +25,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -78,6 +79,63 @@ class SpliteaseBackendApplicationTests {
 
         mockMvc.perform(apiGet("/auth/me", null))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void loginAndRegisterReturn429AfterFiveFailedAttempts() throws Exception {
+        String loginEmail = uniqueEmail();
+        for (int attempt = 0; attempt < 5; attempt++) {
+            mockMvc.perform(apiPost("/auth/login")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("email", loginEmail, "password", "wrong-password"))))
+                    .andExpect(status().isUnauthorized());
+        }
+        mockMvc.perform(apiPost("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", loginEmail, "password", "wrong-password"))))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists("Retry-After"))
+                .andExpect(jsonPath("$.code").value("TOO_MANY_ATTEMPTS"));
+
+        String resetEmail = uniqueEmail();
+        register("Reset User", resetEmail, "valid-password");
+        for (int attempt = 0; attempt < 4; attempt++) {
+            mockMvc.perform(apiPost("/auth/login")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("email", resetEmail, "password", "wrong-password"))))
+                    .andExpect(status().isUnauthorized());
+        }
+        mockMvc.perform(apiPost("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", resetEmail, "password", "valid-password"))))
+                .andExpect(status().isOk());
+        for (int attempt = 0; attempt < 5; attempt++) {
+            mockMvc.perform(apiPost("/auth/login")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("email", resetEmail, "password", "wrong-password"))))
+                    .andExpect(status().isUnauthorized());
+        }
+
+        String registerEmail = uniqueEmail();
+        register("Rate Limit User", registerEmail, "valid-password");
+        for (int attempt = 0; attempt < 5; attempt++) {
+            mockMvc.perform(apiPost("/auth/register")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of(
+                                    "name", "Rate Limit User",
+                                    "email", registerEmail,
+                                    "password", "valid-password"))))
+                    .andExpect(status().isConflict());
+        }
+        mockMvc.perform(apiPost("/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of(
+                                "name", "Rate Limit User",
+                                "email", registerEmail,
+                                "password", "valid-password"))))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists("Retry-After"))
+                .andExpect(jsonPath("$.code").value("TOO_MANY_ATTEMPTS"));
     }
 
     @Test

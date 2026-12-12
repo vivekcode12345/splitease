@@ -1,16 +1,16 @@
 # Measured project metrics
 
-These values were measured from the tracked source and the latest successful local test/coverage run before the login rate limiter change. They describe this repository state and are not estimates.
+These values were measured from the tracked source and latest clean local test/coverage run after the login rate limiter change. They describe this repository state and are not estimates.
 
 ## Code, API, tests, and migrations
 
 | Metric | Measured value |
 | --- | ---: |
-| Java production source | 2,630 lines |
-| TypeScript/TSX production source | 2,755 lines |
+| Java production source | 2,897 lines |
+| TypeScript/TSX production source | 2,756 lines |
 | REST endpoint operations | 14 |
-| Backend tests | 44 passed, 0 skipped |
-| Frontend tests | 16 passed |
+| Backend tests | 49 passed, 0 skipped |
+| Frontend tests | 17 passed |
 | Flyway migrations | 3 |
 
 `cloc` was not installed. Source lines were counted from tracked Java and TypeScript files with `git ls-files` and `wc -l`; test directories/files, `node_modules`, and generated output were excluded:
@@ -32,7 +32,7 @@ git grep -h -E '^[[:space:]]*@(Get|Post|Put|Delete|Patch)Mapping' -- backend/src
 git ls-files 'backend/src/main/resources/db/migration/V*.sql' | wc -l
 ```
 
-Test counts come from `cd backend && DOCKER_HOST=unix:///var/run/docker.sock JWT_SECRET=01234567890123456789012345678901 DB_PASSWORD=test ./mvnw -B verify` and `cd frontend && npm test`.
+Test counts come from `cd backend && DOCKER_HOST=unix:///var/run/docker.sock JWT_SECRET=01234567890123456789012345678901 DB_PASSWORD=test ./mvnw -B clean verify` and `cd frontend && npm test`.
 
 ## JaCoCo line coverage
 
@@ -40,9 +40,9 @@ The latest successful `./mvnw -B verify` generated `backend/target/site/jacoco/j
 
 | Scope | Covered lines | Line coverage |
 | --- | ---: | ---: |
-| Overall | 581 / 725 | 80.1% |
-| `com.splitease.expense` | 167 / 179 | 93.3% |
-| `com.splitease.settlement` | 171 / 206 | 83.0% |
+| Overall | 658 / 823 | 80.0% |
+| `com.splitease.expense` | 161 / 172 | 93.6% |
+| `com.splitease.settlement` | 172 / 207 | 83.1% |
 | `com.splitease.group` | 61 / 61 | 100.0% |
 
 Reproduce the percentages from the generated XML:
