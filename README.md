@@ -4,7 +4,7 @@ SplitEase helps groups track shared expenses, understand balances, and settle up
 
 ## Badges
 
-[![CI](https://github.com/vivekcode12345/splitease-expense-tracker/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/vivekcode12345/splitease-expense-tracker/actions/workflows/ci.yml)
+[![CI](https://github.com/vivekcode12345/splitease/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/vivekcode12345/splitease/actions/workflows/ci.yml)
 ![Java 21](https://img.shields.io/badge/Java-21-blue)
 ![Spring Boot 3.5](https://img.shields.io/badge/Spring%20Boot-3.5-brightgreen)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB)
