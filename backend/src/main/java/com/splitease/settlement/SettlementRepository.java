@@ -27,4 +27,13 @@ public interface SettlementRepository extends JpaRepository<Settlement, Long> {
         GROUP BY s.payee.id
         """)
     List<Object[]> totalReceivedByMember(@Param("groupId") Long groupId);
+
+    @Query("""
+        SELECT new com.splitease.settlement.PairwiseDebt(s.payee.id, s.payer.id, SUM(s.amount))
+        FROM Settlement s
+        WHERE s.group.id = :groupId
+          AND s.payer.id <> s.payee.id
+        GROUP BY s.payee.id, s.payer.id
+        """)
+    List<PairwiseDebt> pairwiseSettlementsByGroup(@Param("groupId") Long groupId);
 }

@@ -18,6 +18,10 @@ class DebtSimplificationServiceTest {
         return MemberBalanceDto.builder().userId(id).name(name).netBalance(net).build();
     }
 
+    private PairwiseDebt d(Long debtorId, Long creditorId, String amount) {
+        return new PairwiseDebt(debtorId, creditorId, new BigDecimal(amount));
+    }
+
     @Test
     @DisplayName("Transitive chain: A owes B ₹500, B owes C ₹500 → simplifies to A pays C ₹500")
     void transitiveChainSimplifiesToOneTransaction() {
@@ -27,7 +31,8 @@ class DebtSimplificationServiceTest {
                 b(3L, "C", new BigDecimal("500.00"))
         );
 
-        DebtSimplificationResult result = service.simplifyDebts(balances);
+        DebtSimplificationResult result = service.simplifyDebts(balances, List.of(
+                d(1L, 2L, "500.00"), d(2L, 3L, "500.00")));
 
         assertThat(result.getRawTransactionCount()).isEqualTo(2);
         assertThat(result.getSimplifiedTransactionCount()).isEqualTo(1);
@@ -57,11 +62,12 @@ class DebtSimplificationServiceTest {
                 b(3L, "C", BigDecimal.ZERO)
         );
 
-        DebtSimplificationResult result = service.simplifyDebts(balances);
+        DebtSimplificationResult result = service.simplifyDebts(balances, List.of(
+                d(1L, 2L, "100.00"), d(2L, 3L, "100.00"), d(3L, 1L, "100.00")));
 
-        assertThat(result.getRawTransactionCount()).isEqualTo(0);
+        assertThat(result.getRawTransactionCount()).isEqualTo(3);
         assertThat(result.getSimplifiedTransactionCount()).isEqualTo(0);
-        assertThat(result.getTransactionsSaved()).isEqualTo(0);
+        assertThat(result.getTransactionsSaved()).isEqualTo(3);
         assertThat(result.getTransactions()).isEmpty();
     }
 
@@ -75,11 +81,12 @@ class DebtSimplificationServiceTest {
                 b(4L, "D", new BigDecimal("-20.00"))
         );
 
-        DebtSimplificationResult result = service.simplifyDebts(balances);
+        DebtSimplificationResult result = service.simplifyDebts(balances, List.of(
+                d(2L, 1L, "50.00"), d(3L, 1L, "30.00"), d(4L, 1L, "20.00")));
 
-        assertThat(result.getRawTransactionCount()).isEqualTo(4);
+        assertThat(result.getRawTransactionCount()).isEqualTo(3);
         assertThat(result.getSimplifiedTransactionCount()).isEqualTo(3);
-        assertThat(result.getTransactionsSaved()).isEqualTo(1);
+        assertThat(result.getTransactionsSaved()).isEqualTo(0);
 
         List<SimplifiedTransactionDto> txs = result.getTransactions();
 
@@ -112,7 +119,7 @@ class DebtSimplificationServiceTest {
                 b(3L, "C", new BigDecimal("-0.00"))
         );
 
-        DebtSimplificationResult result = service.simplifyDebts(balances);
+        DebtSimplificationResult result = service.simplifyDebts(balances, List.of());
 
         assertThat(result.getRawTransactionCount()).isEqualTo(0);
         assertThat(result.getSimplifiedTransactionCount()).isEqualTo(0);
@@ -129,10 +136,25 @@ class DebtSimplificationServiceTest {
                 b(3L, "C", new BigDecimal("10.00"))
         );
 
-        DebtSimplificationResult result = service.simplifyDebts(balances);
+        DebtSimplificationResult result = service.simplifyDebts(balances, List.of(d(1L, 3L, "0.01")));
 
         assertThat(result.getRawTransactionCount()).isEqualTo(1);
         assertThat(result.getSimplifiedTransactionCount()).isEqualTo(0);
         assertThat(result.getTransactions()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Opposing debts between the same pair are netted before counting")
+    void opposingPairwiseDebtsCountAsOneNetDebt() {
+        List<MemberBalanceDto> balances = List.of(
+                b(1L, "A", new BigDecimal("-50.00")),
+                b(2L, "B", new BigDecimal("50.00")));
+
+        DebtSimplificationResult result = service.simplifyDebts(balances, List.of(
+                d(1L, 2L, "80.00"), d(2L, 1L, "30.00")));
+
+        assertThat(result.getRawTransactionCount()).isEqualTo(1);
+        assertThat(result.getSimplifiedTransactionCount()).isEqualTo(1);
+        assertThat(result.getTransactionsSaved()).isZero();
     }
 }

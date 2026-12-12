@@ -243,11 +243,14 @@ public class SettlementService {
     }
 
     /**
-     * Runs the min-cash-flow debt simplification engine for a group.
+     * Runs the greedy min-cash-flow heuristic for a group.
      */
     public DebtSimplificationResult simplifyGroupDebts(Long groupId) {
         List<MemberBalanceDto> balances = getMemberBalances(groupId);
-        return debtSimplificationService.simplifyDebts(balances);
+        List<PairwiseDebt> pairwiseDebts = new ArrayList<>(
+                expenseSplitRepository.pairwiseDebtsByGroup(groupId));
+        pairwiseDebts.addAll(settlementRepository.pairwiseSettlementsByGroup(groupId));
+        return debtSimplificationService.simplifyDebts(balances, pairwiseDebts);
     }
 
     public boolean isMember(Long groupId, Long userId) {

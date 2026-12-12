@@ -1,6 +1,7 @@
 # SplitEase
 
 SplitEase v2 is a group expense and settlement tracker. The active application is a Spring Boot API with a React web frontend.
+Suggested settlement transfers use a greedy min-cash-flow heuristic.
 
 ## Stack
 

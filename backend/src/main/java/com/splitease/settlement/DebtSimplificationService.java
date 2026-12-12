@@ -9,7 +9,9 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.PriorityQueue;
 
 @Service
@@ -20,12 +22,13 @@ public class DebtSimplificationService {
     private static final BigDecimal ZERO = BigDecimal.ZERO;
 
     /**
-     * Pure, stateless min-cash-flow debt simplification.
+     * Pure, stateless greedy min-cash-flow heuristic.
      *
      * @param balances each group member's net balance (positive = creditor, negative = debtor)
      * @return simplification result with transactions and comparison summary
      */
-    public DebtSimplificationResult simplifyDebts(List<MemberBalanceDto> balances) {
+    public DebtSimplificationResult simplifyDebts(List<MemberBalanceDto> balances,
+                                                  List<PairwiseDebt> pairwiseDebts) {
         // Ignore members already settled within 1 paisa
         List<MemberBalanceDto> active = balances.stream()
                 .filter(b -> b.getNetBalance() != null
@@ -87,7 +90,7 @@ public class DebtSimplificationService {
             }
         }
 
-        int rawCount = active.size();
+        int rawCount = countNettedPairwiseDebts(pairwiseDebts);
         int simplifiedCount = transactions.size();
         int transactionsSaved = Math.max(0, rawCount - simplifiedCount);
 
@@ -97,5 +100,26 @@ public class DebtSimplificationService {
                 .transactionsSaved(transactionsSaved)
                 .transactions(transactions)
                 .build();
+    }
+
+    private int countNettedPairwiseDebts(List<PairwiseDebt> pairwiseDebts) {
+        Map<MemberPair, BigDecimal> netDebts = new HashMap<>();
+        for (PairwiseDebt debt : pairwiseDebts) {
+            if (debt.debtorId().equals(debt.creditorId())) {
+                continue;
+            }
+
+            long firstId = Math.min(debt.debtorId(), debt.creditorId());
+            long secondId = Math.max(debt.debtorId(), debt.creditorId());
+            MemberPair pair = new MemberPair(firstId, secondId);
+            BigDecimal signedAmount = debt.debtorId() == firstId
+                    ? debt.amount()
+                    : debt.amount().negate();
+            netDebts.merge(pair, signedAmount, BigDecimal::add);
+        }
+        return (int) netDebts.values().stream().filter(amount -> amount.signum() != 0).count();
+    }
+
+    private record MemberPair(long firstId, long secondId) {
     }
 }
