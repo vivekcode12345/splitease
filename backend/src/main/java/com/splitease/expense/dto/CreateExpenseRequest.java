@@ -22,6 +22,8 @@ public class CreateExpenseRequest {
 
     @NotNull(message = "Total amount is required")
     @DecimalMin(value = "0.01", message = "Total amount must be greater than 0")
+    @DecimalMax(value = "10000000.00", message = "Total amount must not exceed 10000000.00")
+    @Digits(integer = 8, fraction = 2, message = "Total amount must have at most 2 decimal places")
     private BigDecimal totalAmount;
 
     @NotNull(message = "Split type is required")

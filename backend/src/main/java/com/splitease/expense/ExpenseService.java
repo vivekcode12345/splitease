@@ -19,12 +19,16 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class ExpenseService {
+
+    private static final BigDecimal MAX_TOTAL_AMOUNT = new BigDecimal("10000000.00");
 
     private final ExpenseRepository expenseRepository;
     private final ExpenseGroupRepository groupRepository;
@@ -33,6 +37,8 @@ public class ExpenseService {
 
     @Transactional
     public ExpenseResponse createExpense(Long groupId, Long currentUserId, CreateExpenseRequest request) {
+        validateExpenseRequest(request);
+
         ExpenseGroup group = groupRepository.findById(groupId)
                 .orElseThrow(() -> ApiException.notFound("GROUP_NOT_FOUND", "Group not found"));
 
@@ -124,6 +130,52 @@ public class ExpenseService {
         }
 
         return splits;
+    }
+
+    private void validateExpenseRequest(CreateExpenseRequest request) {
+        if (request == null || request.getTotalAmount() == null
+                || request.getTotalAmount().signum() <= 0
+                || request.getTotalAmount().scale() > 2
+                || request.getTotalAmount().compareTo(MAX_TOTAL_AMOUNT) > 0) {
+            throw ApiException.badRequest("INVALID_TOTAL_AMOUNT",
+                    "Total amount must be positive, have at most 2 decimal places, and not exceed 10000000.00");
+        }
+        if (request.getSplitType() == null) {
+            throw ApiException.badRequest("INVALID_SPLIT_TYPE", "Split type is required");
+        }
+
+        List<CreateExpenseSplitRequest> splitRequests = request.getSplits();
+        if (request.getSplitType() != SplitType.EQUAL
+                && (splitRequests == null || splitRequests.isEmpty())) {
+            throw ApiException.badRequest("SPLITS_REQUIRED", "At least one split is required");
+        }
+        if (splitRequests == null) {
+            return;
+        }
+
+        Set<Long> participantIds = new HashSet<>();
+        for (CreateExpenseSplitRequest split : splitRequests) {
+            if (split == null || split.getUserId() == null) {
+                throw ApiException.badRequest("INVALID_PARTICIPANT", "Each split requires a user ID");
+            }
+            if (!participantIds.add(split.getUserId())) {
+                throw ApiException.badRequest("DUPLICATE_PARTICIPANT",
+                        "A participant can only appear once in the splits");
+            }
+
+            if (request.getSplitType() == SplitType.EXACT
+                    && (split.getOwedAmount() == null || split.getOwedAmount().signum() <= 0)) {
+                throw ApiException.badRequest("INVALID_SPLIT_AMOUNT",
+                        "Each exact split amount must be greater than zero");
+            }
+            if (request.getSplitType() == SplitType.PERCENTAGE
+                    && (split.getPercentage() == null
+                    || split.getPercentage().signum() <= 0
+                    || split.getPercentage().compareTo(new BigDecimal("100")) > 0)) {
+                throw ApiException.badRequest("INVALID_SPLIT_PERCENTAGE",
+                        "Each percentage must be greater than zero and at most 100");
+            }
+        }
     }
 
     private void computeEqualSplits(BigDecimal total, List<Long> participantIds,

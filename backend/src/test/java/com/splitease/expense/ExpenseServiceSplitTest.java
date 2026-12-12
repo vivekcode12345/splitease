@@ -67,6 +67,34 @@ class ExpenseServiceSplitTest {
         when(expenseRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
     }
 
+    private CreateExpenseRequest request(SplitType splitType, BigDecimal totalAmount,
+                                         List<CreateExpenseSplitRequest> splits) {
+        return CreateExpenseRequest.builder()
+                .description("Test expense")
+                .totalAmount(totalAmount)
+                .splitType(splitType)
+                .category("Food")
+                .paidBy(U1)
+                .splits(splits)
+                .build();
+    }
+
+    private CreateExpenseSplitRequest split(Long userId, BigDecimal owedAmount, BigDecimal percentage) {
+        return CreateExpenseSplitRequest.builder()
+                .userId(userId)
+                .owedAmount(owedAmount)
+                .percentage(percentage)
+                .build();
+    }
+
+    private void assertBadRequest(org.assertj.core.api.ThrowableAssert.ThrowingCallable action, String code) {
+        assertThatThrownBy(action)
+                .isInstanceOfSatisfying(ApiException.class, exception -> {
+                    assertThat(exception.getStatus().value()).isEqualTo(400);
+                    assertThat(exception.getCode()).isEqualTo(code);
+                });
+    }
+
     @Test
     @DisplayName("EQUAL split ₹100.00 across 3 users → 33.34, 33.33, 33.33, exact sum ₹100.00")
     void equalSplitDistributesRemainderToFirstParticipant() {
@@ -97,6 +125,50 @@ class ExpenseServiceSplitTest {
 
         BigDecimal sum = amounts.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
         assertThat(sum).isEqualByComparingTo(new BigDecimal("100.00"));
+    }
+
+    @Test
+    @DisplayName("EQUAL splits preserve the exact total for a five-paisa amount")
+    void equalSplitPreservesSmallAwkwardTotal() {
+        mockGroupAndMembers();
+        CreateExpenseRequest request = request(SplitType.EQUAL, new BigDecimal("0.05"), List.of());
+
+        ExpenseResponse response = expenseService.createExpense(GROUP_ID, U1, request);
+
+        List<BigDecimal> amounts = response.getSplits().stream()
+                .map(com.splitease.expense.dto.ExpenseSplitResponse::getOwedAmount)
+                .toList();
+        assertThat(amounts).containsExactly(
+                new BigDecimal("0.01"), new BigDecimal("0.02"), new BigDecimal("0.02"));
+        assertThat(amounts.stream().reduce(BigDecimal.ZERO, BigDecimal::add))
+                .isEqualByComparingTo(request.getTotalAmount());
+    }
+
+    @Test
+    @DisplayName("EQUAL split ignores request amounts and percentages")
+    void equalSplitIgnoresAmountsAndPercentages() {
+        mockGroupAndMembers();
+        CreateExpenseRequest request = request(SplitType.EQUAL, new BigDecimal("90.00"), List.of(
+                split(U1, new BigDecimal("-1.00"), new BigDecimal("200")),
+                split(U2, BigDecimal.ZERO, BigDecimal.ZERO),
+                split(U3, null, null)));
+
+        ExpenseResponse response = expenseService.createExpense(GROUP_ID, U1, request);
+
+        assertThat(response.getSplits()).allSatisfy(split -> {
+            assertThat(split.getOwedAmount()).isEqualByComparingTo("30.00");
+            assertThat(split.getPercentage()).isNull();
+        });
+    }
+
+    @Test
+    @DisplayName("Duplicate participants are rejected before persistence")
+    void duplicateParticipantsReturnBadRequest() {
+        CreateExpenseRequest request = request(SplitType.EQUAL, new BigDecimal("10.00"), List.of(
+                split(U1, null, null), split(U1, null, null)));
+
+        assertBadRequest(() -> expenseService.createExpense(GROUP_ID, U1, request),
+                "DUPLICATE_PARTICIPANT");
     }
 
     @Test
@@ -153,6 +225,23 @@ class ExpenseServiceSplitTest {
     }
 
     @Test
+    @DisplayName("EXACT split rejects null, zero, and negative amounts")
+    void exactSplitRejectsNonPositiveAmounts() {
+        for (BigDecimal owedAmount : List.of(
+                new BigDecimal("0.00"), new BigDecimal("-0.01"))) {
+            CreateExpenseRequest request = request(SplitType.EXACT, new BigDecimal("10.00"),
+                    List.of(split(U1, owedAmount, null)));
+            assertBadRequest(() -> expenseService.createExpense(GROUP_ID, U1, request),
+                    "INVALID_SPLIT_AMOUNT");
+        }
+
+        CreateExpenseRequest nullAmountRequest = request(SplitType.EXACT, new BigDecimal("10.00"),
+                List.of(split(U1, null, null)));
+        assertBadRequest(() -> expenseService.createExpense(GROUP_ID, U1, nullAmountRequest),
+                "INVALID_SPLIT_AMOUNT");
+    }
+
+    @Test
     @DisplayName("PERCENTAGE split 50/30/20 → succeeds with correct amounts")
     void percentageSplitValidSucceeds() {
         mockGroupAndMembers();
@@ -205,5 +294,31 @@ class ExpenseServiceSplitTest {
         assertThatThrownBy(() -> expenseService.createExpense(GROUP_ID, U1, request))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus().value()).isEqualTo(400));
+    }
+
+    @Test
+    @DisplayName("PERCENTAGE split rejects null, non-positive, and over-100 percentages")
+    void percentageSplitRejectsInvalidPercentages() {
+        List<BigDecimal> invalidPercentages = java.util.Arrays.asList(
+                null, BigDecimal.ZERO, new BigDecimal("-0.01"), new BigDecimal("100.01"));
+        for (BigDecimal percentage : invalidPercentages) {
+            CreateExpenseRequest request = request(SplitType.PERCENTAGE, new BigDecimal("10.00"),
+                    List.of(split(U1, null, percentage)));
+            assertBadRequest(() -> expenseService.createExpense(GROUP_ID, U1, request),
+                    "INVALID_SPLIT_PERCENTAGE");
+        }
+    }
+
+    @Test
+    @DisplayName("Total amount rejects excessive precision, non-positive, and over-limit values")
+    void totalAmountRejectsInvalidValues() {
+        List<BigDecimal> invalidAmounts = java.util.Arrays.asList(
+                null, BigDecimal.ZERO, new BigDecimal("-0.01"),
+                new BigDecimal("10.999"), new BigDecimal("10000000.01"));
+        for (BigDecimal totalAmount : invalidAmounts) {
+            CreateExpenseRequest request = request(SplitType.EQUAL, totalAmount, List.of());
+            assertBadRequest(() -> expenseService.createExpense(GROUP_ID, U1, request),
+                    "INVALID_TOTAL_AMOUNT");
+        }
     }
 }
