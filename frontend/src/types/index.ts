@@ -73,6 +73,10 @@ export interface ExpenseResponse {
     category: string;
     paidById: number;
     paidByName: string;
+    createdBy: {
+        id: number;
+        name: string;
+    };
     splits: ExpenseSplitResponse[];
     createdAt: string;
 }

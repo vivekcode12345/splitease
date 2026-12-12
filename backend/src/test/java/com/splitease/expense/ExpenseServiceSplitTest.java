@@ -27,6 +27,8 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -189,9 +191,12 @@ class ExpenseServiceSplitTest {
                 ))
                 .build();
 
-        ExpenseResponse response = expenseService.createExpense(GROUP_ID, U1, request);
+        ExpenseResponse response = expenseService.createExpense(GROUP_ID, U2, request);
 
         assertThat(response.getSplits()).hasSize(3);
+        assertThat(response.getPaidBy()).isEqualTo(U1);
+        assertThat(response.getCreatedBy().getId()).isEqualTo(U2);
+        assertThat(response.getCreatedBy().getName()).isEqualTo("Bob");
         List<BigDecimal> amounts = response.getSplits().stream()
                 .map(com.splitease.expense.dto.ExpenseSplitResponse::getOwedAmount)
                 .toList();
@@ -320,5 +325,59 @@ class ExpenseServiceSplitTest {
             assertBadRequest(() -> expenseService.createExpense(GROUP_ID, U1, request),
                     "INVALID_TOTAL_AMOUNT");
         }
+    }
+
+    @Test
+    @DisplayName("Only the actual creator, not merely the payer, can delete as a member")
+    void payerWhoDidNotCreateExpenseCannotDelete() {
+        Expense expense = Expense.builder()
+                .id(99L)
+                .paidBy(User.builder().id(U1).name("Alice").build())
+                .createdBy(User.builder().id(U2).name("Bob").build())
+                .build();
+        when(expenseRepository.findByIdAndGroupId(99L, GROUP_ID)).thenReturn(Optional.of(expense));
+        when(groupMemberRepository.findByGroupIdAndUserId(GROUP_ID, U1))
+                .thenReturn(Optional.of(GroupMember.builder().role(GroupRole.MEMBER).build()));
+
+        assertThatThrownBy(() -> expenseService.deleteExpense(GROUP_ID, 99L, U1))
+                .isInstanceOfSatisfying(ApiException.class, exception -> {
+                    assertThat(exception.getStatus().value()).isEqualTo(403);
+                    assertThat(exception.getCode()).isEqualTo("NOT_ALLOWED");
+                });
+        verify(expenseRepository, never()).delete(expense);
+    }
+
+    @Test
+    @DisplayName("Expense creator can delete even when someone else paid")
+    void creatorCanDeleteExpenseTheyDidNotPay() {
+        Expense expense = Expense.builder()
+                .id(99L)
+                .paidBy(User.builder().id(U1).name("Alice").build())
+                .createdBy(User.builder().id(U2).name("Bob").build())
+                .build();
+        when(expenseRepository.findByIdAndGroupId(99L, GROUP_ID)).thenReturn(Optional.of(expense));
+        when(groupMemberRepository.findByGroupIdAndUserId(GROUP_ID, U2))
+                .thenReturn(Optional.of(GroupMember.builder().role(GroupRole.MEMBER).build()));
+
+        expenseService.deleteExpense(GROUP_ID, 99L, U2);
+
+        verify(expenseRepository).delete(expense);
+    }
+
+    @Test
+    @DisplayName("Group admin can delete an expense created by another member")
+    void adminCanDeleteAnotherMembersExpense() {
+        Expense expense = Expense.builder()
+                .id(99L)
+                .paidBy(User.builder().id(U1).name("Alice").build())
+                .createdBy(User.builder().id(U2).name("Bob").build())
+                .build();
+        when(expenseRepository.findByIdAndGroupId(99L, GROUP_ID)).thenReturn(Optional.of(expense));
+        when(groupMemberRepository.findByGroupIdAndUserId(GROUP_ID, U3))
+                .thenReturn(Optional.of(GroupMember.builder().role(GroupRole.ADMIN).build()));
+
+        expenseService.deleteExpense(GROUP_ID, 99L, U3);
+
+        verify(expenseRepository).delete(expense);
     }
 }

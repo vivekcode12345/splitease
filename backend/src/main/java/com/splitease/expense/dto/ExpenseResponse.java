@@ -23,6 +23,16 @@ public class ExpenseResponse {
     private String category;
     private Long paidBy;
     private String paidByName;
+    private Creator createdBy;
     private List<ExpenseSplitResponse> splits;
     private Instant createdAt;
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class Creator {
+        private Long id;
+        private String name;
+    }
 }

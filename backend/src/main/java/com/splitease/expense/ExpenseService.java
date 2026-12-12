@@ -75,9 +75,11 @@ public class ExpenseService {
         List<ExpenseSplit> splits = computeSplits(request, participantIds);
 
         User paidByUser = userRepository.getReferenceById(request.getPaidBy());
+        User createdByUser = userRepository.getReferenceById(currentUserId);
         Expense expense = Expense.builder()
                 .group(group)
                 .paidBy(paidByUser)
+                .createdBy(createdByUser)
                 .description(request.getDescription())
                 .totalAmount(request.getTotalAmount())
                 .splitType(request.getSplitType())
@@ -104,7 +106,7 @@ public class ExpenseService {
         Expense expense = expenseRepository.findByIdAndGroupId(expenseId, groupId)
                 .orElseThrow(() -> ApiException.notFound("EXPENSE_NOT_FOUND", "Expense not found"));
 
-        boolean isCreator = expense.getPaidBy().getId().equals(currentUserId);
+        boolean isCreator = expense.getCreatedBy().getId().equals(currentUserId);
         boolean isAdmin = groupMemberRepository.findByGroupIdAndUserId(groupId, currentUserId)
                 .map(m -> m.getRole() == GroupRole.ADMIN)
                 .orElse(false);
@@ -272,6 +274,10 @@ public class ExpenseService {
                 .category(expense.getCategory())
                 .paidBy(expense.getPaidBy().getId())
                 .paidByName(expense.getPaidBy().getName())
+                .createdBy(ExpenseResponse.Creator.builder()
+                        .id(expense.getCreatedBy().getId())
+                        .name(expense.getCreatedBy().getName())
+                        .build())
                 .splits(splitResponses)
                 .createdAt(expense.getCreatedAt())
                 .build();
