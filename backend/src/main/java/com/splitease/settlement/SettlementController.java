@@ -8,6 +8,8 @@ import com.splitease.settlement.dto.SettlementResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -30,12 +32,15 @@ public class SettlementController {
 
     @PostMapping
     @Operation(summary = "Record a settlement between group members.",
+            description = "An optional UUID Idempotency-Key replays the matching response; keys are retained for at least 24 hours.",
             security = @SecurityRequirement(name = "bearerAuth"))
     @ApiResponse(responseCode = "default", description = "Structured error response; see ErrorResponse.code for codes.",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<SettlementResponse> createSettlement(
             @PathVariable Long groupId,
             @Valid @RequestBody CreateSettlementRequest request,
+            @Parameter(description = "Optional UUID; matching responses are retained for at least 24 hours.",
+                    in = ParameterIn.HEADER, schema = @Schema(type = "string", format = "uuid"))
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             Authentication authentication) {
         Long currentUserId = ((User) authentication.getPrincipal()).getId();

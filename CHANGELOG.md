@@ -4,7 +4,12 @@ All notable changes to SplitEase are documented here.
 
 ## [Unreleased]
 
-No unreleased changes.
+### Added
+
+- Optimistic-locking expense edits for the creator or a group admin, including updater metadata.
+- Group-scoped pessimistic write locks for expense and settlement mutations.
+- Optional transactional UUID idempotency keys for expense and settlement creation, with 24-hour cleanup.
+- Frontend expense editing, version-conflict reload action, and idempotent expense/settlement submissions.
 
 ## [1.0.0] - 2026-12-12
 

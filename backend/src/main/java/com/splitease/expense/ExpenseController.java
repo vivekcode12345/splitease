@@ -9,6 +9,8 @@ import com.splitease.expense.dto.UpdateExpenseRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -37,6 +39,8 @@ public class ExpenseController {
     public ResponseEntity<ExpenseResponse> createExpense(
             @PathVariable Long groupId,
             @Valid @RequestBody CreateExpenseRequest request,
+            @Parameter(description = "Optional UUID; matching responses are retained for at least 24 hours.",
+                    in = ParameterIn.HEADER, schema = @Schema(type = "string", format = "uuid"))
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             Authentication authentication) {
         Long currentUserId = ((User) authentication.getPrincipal()).getId();
@@ -47,7 +51,12 @@ public class ExpenseController {
 
     @PutMapping("/{expenseId}")
     @Operation(summary = "Update an expense with its expected version.",
+            description = "Only the expense creator or a group admin may edit. A stale version returns 409 EXPENSE_VERSION_CONFLICT.",
             security = @SecurityRequirement(name = "bearerAuth"))
+    @ApiResponse(responseCode = "200", description = "Expense updated.",
+            content = @Content(schema = @Schema(implementation = ExpenseResponse.class)))
+    @ApiResponse(responseCode = "409", description = "The loaded expense version is stale.",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @ApiResponse(responseCode = "default", description = "Structured error response; see ErrorResponse.code for codes.",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<ExpenseResponse> editExpense(

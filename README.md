@@ -15,9 +15,11 @@ SplitEase helps groups track shared expenses, understand balances, and settle up
 
 - Create groups and invite members with a code.
 - Track expenses split equally, by exact amount, or by percentage.
+- Edit expenses with optimistic version checks; only the creator or a group admin may edit.
 - Review member balances and spending by category.
 - Record settlements and view payment history.
 - Generate fewer suggested payments with a greedy min-cash-flow heuristic.
+- Serialize money writes within each group and prevent duplicate POST submissions with optional UUID idempotency keys.
 - Use JWT authentication for the REST API.
 
 ## Screenshots
@@ -93,8 +95,10 @@ erDiagram
         bigint group_id FK
         bigint paid_by FK
         bigint created_by FK
+        bigint updated_by FK
         decimal total_amount
         string split_type
+        bigint version
     }
     EXPENSE_SPLITS {
         bigint id PK
@@ -110,6 +114,15 @@ erDiagram
         bigint payee_id FK
         decimal amount
     }
+    IDEMPOTENCY_KEYS {
+        bigint id PK
+        bigint user_id FK
+        string idempotency_key
+        string endpoint
+        string request_hash
+        json response_body
+        timestamp created_at
+    }
 
     USERS ||--o{ EXPENSE_GROUPS : creates
     EXPENSE_GROUPS ||--o{ GROUP_MEMBERS : has
@@ -117,11 +130,13 @@ erDiagram
     EXPENSE_GROUPS ||--o{ EXPENSES : contains
     USERS ||--o{ EXPENSES : pays
     USERS ||--o{ EXPENSES : creates
+    USERS ||--o{ EXPENSES : updates
     EXPENSES ||--|{ EXPENSE_SPLITS : has
     USERS ||--o{ EXPENSE_SPLITS : owes
     EXPENSE_GROUPS ||--o{ SETTLEMENTS : contains
     USERS ||--o{ SETTLEMENTS : pays
     USERS ||--o{ SETTLEMENTS : receives
+    USERS ||--o{ IDEMPOTENCY_KEYS : owns
 ```
 
 ## API overview
@@ -136,11 +151,14 @@ All routes below are under the `/api` context path. Protected routes require `Au
 | `GET`, `POST` | `/api/v1/groups` | List the user's groups or create a group |
 | `POST` | `/api/v1/groups/join` | Join a group using an invite code |
 | `GET` | `/api/v1/groups/{groupId}` | Get group details and members |
-| `GET`, `POST` | `/api/v1/groups/{groupId}/expenses` | List or create expenses |
+| `GET` | `/api/v1/groups/{groupId}/expenses` | List expenses |
+| `POST` | `/api/v1/groups/{groupId}/expenses` | Create an expense; optional `Idempotency-Key: <UUID>` replays matching requests |
+| `PUT` | `/api/v1/groups/{groupId}/expenses/{expenseId}` | Edit as creator/admin using the loaded `version`; returns updated metadata, stale versions return 409 |
 | `DELETE` | `/api/v1/groups/{groupId}/expenses/{expenseId}` | Delete an expense as its creator or a group admin |
 | `GET` | `/api/v1/groups/{groupId}/balances` | Read member balances and category totals |
 | `GET` | `/api/v1/groups/{groupId}/balances/simplify` | Get simplified payment suggestions |
-| `GET`, `POST` | `/api/v1/groups/{groupId}/settlements` | List or record settlements |
+| `GET` | `/api/v1/groups/{groupId}/settlements` | List settlements |
+| `POST` | `/api/v1/groups/{groupId}/settlements` | Record a settlement; optional `Idempotency-Key: <UUID>` replays matching requests |
 
 Swagger UI is available at [`http://localhost:8080/api/swagger-ui.html`](http://localhost:8080/api/swagger-ui.html) when the backend runs with the `dev` profile. API docs are disabled by default.
 
@@ -214,13 +232,15 @@ docker-compose.yml       Local MySQL, backend, and frontend stack
 
 - Passwords are hashed with BCrypt (work factor 12); API access uses stateless JWT bearer tokens.
 - `JWT_SECRET` is required at startup and must be at least 32 bytes. Keep real secrets in an untracked `.env`, never in source control.
-- Request DTOs use Bean Validation, and group membership, settlement, and expense-delete permissions are checked by the backend.
+- Request DTOs use Bean Validation, and group membership, settlement, expense-edit, and expense-delete permissions are checked by the backend.
 - Failed login and registration attempts are rate-limited in process memory by IP and email. This is single-instance protection only; counters reset on restart and are not shared across instances. Forwarded IP headers are ignored unless `app.security.trust-forwarded-headers=true` is explicitly enabled.
+- Expense and settlement writes use a pessimistic lock on the group row. Writes within one group are serialized; separate groups remain independent. Lock contention is reported as `503 GROUP_BUSY`.
+- Expense and settlement POSTs accept an optional UUID `Idempotency-Key`. Matching retries replay the saved response; keys older than 24 hours are cleaned up hourly. Reusing a key with a different body returns `422 IDEMPOTENCY_KEY_REUSED`. A request racing its first submission may receive `409 IDEMPOTENCY_IN_PROGRESS`.
 - Account recovery, email verification, multi-factor authentication, and refresh-token rotation are not implemented.
 
 ## Roadmap
 
-- Expense editing and account recovery.
+- Account recovery.
 - Email verification and multi-factor authentication.
 - Deployment guidance and operational monitoring.
 

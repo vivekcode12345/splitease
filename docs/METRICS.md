@@ -1,81 +1,122 @@
 # Measured project metrics
 
-These values were measured from the tracked source and latest clean local test/coverage run after the login rate limiter change. They describe this repository state and are not estimates.
+These values were measured from tracked source and the current clean test run;
+they are not estimates. `cloc` was not installed, so source lines use `git
+ls-files` and `wc -l`. Counts exclude tests and generated/dependency output.
+The Java total includes the archived Core Java implementation, shown separately
+from the active backend.
 
 ## Code, API, tests, and migrations
 
 | Metric | Measured value |
 | --- | ---: |
-| Java production source | 2,897 lines |
-| TypeScript/TSX production source | 2,756 lines |
-| REST endpoint operations | 14 |
-| Backend tests | 49 passed, 0 skipped |
-| Frontend tests | 17 passed |
-| Flyway migrations | 3 |
+| Java production source, total | 4,481 lines |
+| Active backend Java source | 3,431 lines |
+| Archived legacy Java source | 1,050 lines |
+| TypeScript/TSX production source | 2,924 lines |
+| REST endpoint operations | 15 |
+| Backend tests | 67 passed, 0 skipped |
+| Frontend tests | 27 passed |
+| Flyway migrations | 5 |
 
-`cloc` was not installed. Source lines were counted from tracked Java and TypeScript files with `git ls-files` and `wc -l`; test directories/files, `node_modules`, and generated output were excluded:
+These are physical line counts from tracked files. The Java commands exclude
+test, target, and generated paths. The TypeScript command excludes test files,
+test directories, node_modules, dist, and generated paths:
 
 ```sh
-git ls-files -z 'backend/**/*.java' |
-  xargs -0 -n1 sh -c 'case "$1" in */src/test/*) exit 0;; esac; wc -l < "$1"' sh |
+git ls-files -z -- '*.java' |
+  xargs -0 -n1 sh -c 'case "$1" in */src/test/*|*/target/*|*/generated/*) exit 0;; esac; wc -l < "$1"' sh |
   awk '{sum += $1} END {print sum+0}'
 
-git ls-files -z 'frontend/**/*.ts' 'frontend/**/*.tsx' |
-  xargs -0 -n1 sh -c 'case "$1" in */src/test/*|*.test.ts|*.test.tsx|*.spec.ts|*.spec.tsx|*/node_modules/*|*/dist/*) exit 0;; esac; wc -l < "$1"' sh |
+git ls-files -z -- 'backend/**/*.java' |
+  xargs -0 -n1 sh -c 'case "$1" in */src/test/*|*/target/*|*/generated/*) exit 0;; esac; wc -l < "$1"' sh |
+  awk '{sum += $1} END {print sum+0}'
+
+git ls-files -z -- 'legacy/**/*.java' |
+  xargs -0 -n1 sh -c 'case "$1" in */src/test/*|*/target/*|*/generated/*) exit 0;; esac; wc -l < "$1"' sh |
+  awk '{sum += $1} END {print sum+0}'
+
+git ls-files -z -- 'frontend/**/*.ts' 'frontend/**/*.tsx' |
+  xargs -0 -n1 sh -c 'case "$1" in */src/test/*|*.test.ts|*.test.tsx|*.spec.ts|*.spec.tsx|*/node_modules/*|*/dist/*|*/generated/*) exit 0;; esac; wc -l < "$1"' sh |
   awk '{sum += $1} END {print sum+0}'
 ```
 
-Endpoint operations are the method-level Spring MVC mappings in the controllers. Migrations are the versioned SQL files:
+REST operations count method-level Spring MVC mappings in controllers; class
+`@RequestMapping` declarations are not counted as operations. Migrations are
+versioned Flyway SQL files:
 
 ```sh
 git grep -h -E '^[[:space:]]*@(Get|Post|Put|Delete|Patch)Mapping' -- backend/src/main/java/com/splitease | wc -l
 git ls-files 'backend/src/main/resources/db/migration/V*.sql' | wc -l
 ```
 
-Test counts come from `cd backend && DOCKER_HOST=unix:///var/run/docker.sock JWT_SECRET=01234567890123456789012345678901 DB_PASSWORD=test ./mvnw -B clean verify` and `cd frontend && npm test`.
+Test counts and coverage are from this clean backend run, plus the frontend
+commands:
+
+```sh
+cd backend && DOCKER_HOST=unix:///var/run/docker.sock JWT_SECRET=01234567890123456789012345678901 DB_PASSWORD=test ./mvnw -B clean verify
+cd frontend && npm test
+cd frontend && npm run lint
+cd frontend && npm run build
+```
 
 ## JaCoCo line coverage
 
-The latest successful `./mvnw -B verify` generated `backend/target/site/jacoco/jacoco.xml`:
+The clean verification generated `backend/target/site/jacoco/jacoco.xml`.
+Percentages below are truncated to two decimal places; covered and total lines
+are included so the values can be checked directly.
 
-| Scope | Covered lines | Line coverage |
+| Package | Covered / total lines | Line coverage |
 | --- | ---: | ---: |
-| Overall | 658 / 823 | 80.0% |
-| `com.splitease.expense` | 161 / 172 | 93.6% |
-| `com.splitease.settlement` | 172 / 207 | 83.1% |
-| `com.splitease.group` | 61 / 61 | 100.0% |
+| `com.splitease` | 1 / 3 | 33.33% |
+| `com.splitease.auth` | 16 / 18 | 88.88% |
+| `com.splitease.auth.dto` | 9 / 9 | 100.00% |
+| `com.splitease.common.exception` | 28 / 136 | 20.58% |
+| `com.splitease.common.idempotency` | 63 / 80 | 78.75% |
+| `com.splitease.config` | 11 / 11 | 100.00% |
+| `com.splitease.expense` | 220 / 227 | 96.91% |
+| `com.splitease.group` | 61 / 61 | 100.00% |
+| `com.splitease.group.dto` | 37 / 37 | 100.00% |
+| `com.splitease.security` | 156 / 184 | 84.78% |
+| `com.splitease.settlement` | 185 / 213 | 86.85% |
+| `com.splitease.user` | 7 / 7 | 100.00% |
+| **Overall** | **794 / 986** | **80.52%** |
 
-Reproduce the percentages from the generated XML:
+Reproduce the package and overall line percentages with:
 
 ```sh
 python3 - <<'PY'
 import xml.etree.ElementTree as ET
 
 root = ET.parse("backend/target/site/jacoco/jacoco.xml").getroot()
-for package in ("com/splitease/expense", "com/splitease/settlement", "com/splitease/group"):
-    node = next(item for item in root.findall("package") if item.attrib["name"] == package)
-    counter = next(item for item in node.findall("counter") if item.attrib["type"] == "LINE")
+for package in root.findall("package"):
+    counter = next(item for item in package.findall("counter") if item.attrib["type"] == "LINE")
     covered, missed = int(counter.attrib["covered"]), int(counter.attrib["missed"])
-    print(f"{package}: {covered}/{covered + missed} = {covered / (covered + missed):.1%}")
+    total = covered + missed
+    print(f"{package.attrib['name']}: {covered}/{total} = {(covered * 10000) // total / 100:.2f}%")
 
 counter = next(item for item in root.findall("counter") if item.attrib["type"] == "LINE")
 covered, missed = int(counter.attrib["covered"]), int(counter.attrib["missed"])
-print(f"overall: {covered}/{covered + missed} = {covered / (covered + missed):.1%}")
+total = covered + missed
+print(f"overall: {covered}/{total} = {(covered * 10000) // total / 100:.2f}%")
 PY
 ```
 
 ## Debt simplification benchmark
 
-The JUnit benchmark uses seed `20261212` and generates 1,000 groups for each member count. Each group contains 5–20 random expenses, including at least one equal, one exact, and one percentage split, plus up to four valid settlements. Baseline is the number of distinct non-zero pairwise debts after netting; it is independently calculated and asserted equal to the service's `rawTransactionCount`. Each generated group's transfer set is asserted to settle every member balance exactly. Mean reduction is the arithmetic mean of per-group reductions; a zero baseline contributes 0%. Percentages are truncated down to two decimal places. The worst-case columns distinguish any increase from a case where simplification did not reduce the count.
+The JUnit benchmark uses seed `20261212` and generates 1,000 groups for each
+member count. Every group has random equal, exact, and percentage expenses
+plus up to four valid settlements. The baseline is the count of distinct
+non-zero pairwise debts after netting and is asserted to match the service's
+`rawTransactionCount`. Each generated group's transfer set is asserted to
+conserve money and settle every member balance exactly. The worst-case columns
+distinguish increases from ties. No increase occurred; one 4-member sample
+tied the baseline.
 
 Reproduce the table with:
 
 ```sh
-cd backend
-DOCKER_HOST=unix:///var/run/docker.sock \
-JWT_SECRET=01234567890123456789012345678901 \
-DB_PASSWORD=test \
-./mvnw -B -Dtest=DebtSimplificationBenchmarkTest -Dsurefire.useFile=false test
+cd backend && DOCKER_HOST=unix:///var/run/docker.sock JWT_SECRET=01234567890123456789012345678901 DB_PASSWORD=test ./mvnw -B -Dtest=DebtSimplificationBenchmarkTest -Dsurefire.useFile=false test
 ```
 
 | Members | Groups | Mean baseline | Mean simplified | Mean reduction | Worst simplified > baseline | Worst non-reduction (simplified >= baseline) |
@@ -84,5 +125,3 @@ DB_PASSWORD=test \
 | 6 | 1,000 | 13.504 | 4.998 | 62.17% | none | none |
 | 8 | 1,000 | 23.112 | 6.993 | 68.58% | none | none |
 | 12 | 1,000 | 44.075 | 10.976 | 73.04% | none | none |
-
-No sample in this run produced more simplified transfers than the pairwise baseline. One 4-member sample tied the baseline rather than reducing it; all 6-, 8-, and 12-member samples reduced it.
