@@ -37,7 +37,7 @@ class SpliteaseBackendApplicationTests {
 
     @Container
     private static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
-            .withDatabaseName("splitease_test")
+            .withDatabaseName("splitease_v2")
             .withUsername("test")
             .withPassword("test-password");
 
