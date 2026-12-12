@@ -7,6 +7,9 @@ import com.splitease.activity.ActivityLogRepository;
 import com.splitease.activity.ActivityLogService;
 import com.splitease.activity.ActivityType;
 import com.splitease.expense.ExpenseRepository;
+import com.splitease.security.RefreshToken;
+import com.splitease.security.RefreshTokenRepository;
+import com.splitease.security.RefreshTokenService;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +33,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -43,6 +47,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -73,6 +78,7 @@ class SpliteaseBackendApplicationTests {
     @Autowired private EntityManagerFactory entityManagerFactory;
     @Autowired private ActivityLogRepository activityLogRepository;
     @Autowired private ActivityLogService activityLogService;
+    @Autowired private RefreshTokenRepository refreshTokenRepository;
     @Autowired private PlatformTransactionManager transactionManager;
 
     @DynamicPropertySource
@@ -1150,6 +1156,287 @@ class SpliteaseBackendApplicationTests {
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(apiGet("/swagger-ui.html", null))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void loginSetsRefreshCookieAndRefreshRotatesWithinGraceWindow() throws Exception {
+        String email = uniqueEmail();
+        register("Cookie User", email, "valid-password");
+        MvcResult login = mockMvc.perform(apiPost("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", email, "password", "valid-password"))))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(login.getResponse().getHeader("Set-Cookie"))
+                .contains("splitease_refresh_token=", "HttpOnly", "Path=/api/auth",
+                        "SameSite=Lax", "Max-Age=604800", "Secure");
+        String first = refreshCookieValue(login);
+        assertThat(refreshTokenRepository.findByTokenHash(RefreshTokenService.hashToken(first))).isPresent();
+
+        MvcResult refreshed = mockMvc.perform(refreshRequest(first))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").exists())
+                .andReturn();
+        String second = refreshCookieValue(refreshed);
+        assertThat(second).isNotEqualTo(first);
+
+        mockMvc.perform(refreshRequest(first))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REFRESH_IN_PROGRESS"));
+        mockMvc.perform(refreshRequest(second))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void reusedRotatedTokenAfterGraceWindowRevokesWholeFamily() throws Exception {
+        String email = uniqueEmail();
+        register("Reuse User", email, "valid-password");
+        String first = refreshCookieValue(loginRequest(email, "valid-password"));
+        String second = refreshCookieValue(mockMvc.perform(refreshRequest(first))
+                .andExpect(status().isOk()).andReturn());
+
+        RefreshToken rotated = refreshTokenRepository
+                .findByTokenHash(RefreshTokenService.hashToken(first)).orElseThrow();
+        rotated.setRevokedAt(Instant.now().minusSeconds(60));
+        refreshTokenRepository.save(rotated);
+
+        mockMvc.perform(refreshRequest(first))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("TOKEN_REUSE_DETECTED"));
+        mockMvc.perform(refreshRequest(second))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("TOKEN_REUSE_DETECTED"));
+    }
+
+    @Test
+    void expiredRefreshTokenIsRejected() throws Exception {
+        String email = uniqueEmail();
+        register("Expired User", email, "valid-password");
+        String cookie = refreshCookieValue(loginRequest(email, "valid-password"));
+        RefreshToken token = refreshTokenRepository
+                .findByTokenHash(RefreshTokenService.hashToken(cookie)).orElseThrow();
+        token.setExpiresAt(Instant.now().minusSeconds(5));
+        refreshTokenRepository.save(token);
+
+        mockMvc.perform(refreshRequest(cookie))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("REFRESH_TOKEN_EXPIRED"));
+    }
+
+    @Test
+    void logoutRevokesFamilyAndClearsCookie() throws Exception {
+        String email = uniqueEmail();
+        register("Logout User", email, "valid-password");
+        String cookie = refreshCookieValue(loginRequest(email, "valid-password"));
+
+        MvcResult logout = mockMvc.perform(apiPost("/auth/logout")
+                        .cookie(new jakarta.servlet.http.Cookie("splitease_refresh_token", cookie))
+                        .header("X-Requested-With", "splitease")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isNoContent())
+                .andReturn();
+        assertThat(logout.getResponse().getHeader("Set-Cookie")).contains("Max-Age=0");
+
+        mockMvc.perform(refreshRequest(cookie))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("TOKEN_REUSE_DETECTED"));
+    }
+
+    @Test
+    void logoutAllRevokesEveryFamily() throws Exception {
+        String email = uniqueEmail();
+        register("Logout All User", email, "valid-password");
+        String firstCookie = refreshCookieValue(loginRequest(email, "valid-password"));
+        MvcResult secondLogin = loginRequest(email, "valid-password");
+        String secondCookie = refreshCookieValue(secondLogin);
+        String accessToken = objectMapper.readTree(secondLogin.getResponse().getContentAsString())
+                .get("token").asText();
+
+        mockMvc.perform(apiPost("/auth/logout-all")
+                        .header("Authorization", bearer(accessToken)))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(refreshRequest(firstCookie)).andExpect(status().isUnauthorized());
+        mockMvc.perform(refreshRequest(secondCookie)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void changePasswordValidatesRulesAndRevokesAllSessions() throws Exception {
+        TestUser user = register("Password User", uniqueEmail(), "valid-password");
+        String cookie = refreshCookieValue(loginRequest(user.email(), "valid-password"));
+
+        mockMvc.perform(apiPost("/auth/change-password")
+                        .header("Authorization", bearer(user.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("currentPassword", "wrong-password",
+                                "newPassword", "brand-new-password-1"))))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("CURRENT_PASSWORD_INCORRECT"));
+        mockMvc.perform(apiPost("/auth/change-password")
+                        .header("Authorization", bearer(user.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("currentPassword", "valid-password",
+                                "newPassword", "short1234"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("PASSWORD_TOO_SHORT"));
+        mockMvc.perform(apiPost("/auth/change-password")
+                        .header("Authorization", bearer(user.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("currentPassword", "valid-password",
+                                "newPassword", "valid-password"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("PASSWORD_REUSED"));
+        mockMvc.perform(apiPost("/auth/change-password")
+                        .header("Authorization", bearer(user.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("currentPassword", "valid-password",
+                                "newPassword", user.email()))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("PASSWORD_EQUALS_EMAIL"));
+
+        mockMvc.perform(apiPost("/auth/change-password")
+                        .header("Authorization", bearer(user.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("currentPassword", "valid-password",
+                                "newPassword", "brand-new-password-1"))))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(refreshRequest(cookie)).andExpect(status().isUnauthorized());
+        mockMvc.perform(apiPost("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", user.email(), "password", "valid-password"))))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(apiPost("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", user.email(), "password", "brand-new-password-1"))))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void csrfHeaderAndJsonContentTypeAreRequiredForCookieEndpoints() throws Exception {
+        String email = uniqueEmail();
+        register("Csrf User", email, "valid-password");
+        String cookie = refreshCookieValue(loginRequest(email, "valid-password"));
+
+        mockMvc.perform(apiPost("/auth/refresh")
+                        .cookie(new jakarta.servlet.http.Cookie("splitease_refresh_token", cookie))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("CSRF_CHECK_FAILED"));
+        mockMvc.perform(apiPost("/auth/refresh")
+                        .cookie(new jakarta.servlet.http.Cookie("splitease_refresh_token", cookie))
+                        .header("X-Requested-With", "splitease")
+                        .contentType(MediaType.TEXT_PLAIN)
+                        .content("{}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("CSRF_CHECK_FAILED"));
+        mockMvc.perform(apiPost("/auth/logout")
+                        .cookie(new jakarta.servlet.http.Cookie("splitease_refresh_token", cookie))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("CSRF_CHECK_FAILED"));
+        mockMvc.perform(refreshRequest(cookie)).andExpect(status().isOk());
+    }
+
+    @Test
+    void securityHeadersArePresentOnAuthResponses() throws Exception {
+        mockMvc.perform(apiGet("/auth/me", null))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("X-Frame-Options", "DENY"))
+                .andExpect(header().string("Referrer-Policy", "no-referrer"))
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andExpect(header().string("Content-Security-Policy", containsString("default-src 'none'")));
+        mockMvc.perform(apiGet("/auth/me", null).secure(true))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string("Strict-Transport-Security", containsString("max-age=31536000")));
+    }
+
+    @Test
+    void refreshRateLimitReturns429AfterThirtyFailures() throws Exception {
+        for (int attempt = 0; attempt < 30; attempt++) {
+            mockMvc.perform(refreshRequest("invalid-token").with(request -> {
+                    request.setRemoteAddr("203.0.113.77");
+                    return request;
+                }))
+                    .andExpect(status().isUnauthorized());
+        }
+        mockMvc.perform(refreshRequest("invalid-token").with(request -> {
+                    request.setRemoteAddr("203.0.113.77");
+                    return request;
+                }))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("TOO_MANY_ATTEMPTS"));
+    }
+
+    @Test
+    void parallelRefreshWithSameCookieProducesOnlyOneSuccessor() throws Exception {
+        String email = uniqueEmail();
+        register("Parallel Refresh User", email, "valid-password");
+        String cookie = refreshCookieValue(loginRequest(email, "valid-password"));
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Future<MvcResult> first = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                return mockMvc.perform(refreshRequest(cookie)).andReturn();
+            });
+            Future<MvcResult> second = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                return mockMvc.perform(refreshRequest(cookie)).andReturn();
+            });
+            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            MvcResult firstResult = first.get(30, TimeUnit.SECONDS);
+            MvcResult secondResult = second.get(30, TimeUnit.SECONDS);
+            List<Integer> statuses = List.of(
+                    firstResult.getResponse().getStatus(), secondResult.getResponse().getStatus());
+            assertThat(statuses).containsExactlyInAnyOrder(200, 409);
+
+            MvcResult winner = firstResult.getResponse().getStatus() == 200 ? firstResult : secondResult;
+            mockMvc.perform(refreshRequest(refreshCookieValue(winner)))
+                    .andExpect(status().isOk());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void registerRejectsPasswordShorterThanTenCharacters() throws Exception {
+        mockMvc.perform(apiPost("/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("name", "Short Password",
+                                "email", uniqueEmail(), "password", "short123"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.validationErrors.password", containsString("10")));
+    }
+
+    private MvcResult loginRequest(String email, String password) throws Exception {
+        return mockMvc.perform(apiPost("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", email, "password", password))))
+                .andExpect(status().isOk())
+                .andReturn();
+    }
+
+    private MockHttpServletRequestBuilder refreshRequest(String rawCookie) {
+        return apiPost("/auth/refresh")
+                .cookie(new jakarta.servlet.http.Cookie("splitease_refresh_token", rawCookie))
+                .header("X-Requested-With", "splitease")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}");
+    }
+
+    private String refreshCookieValue(MvcResult result) {
+        jakarta.servlet.http.Cookie cookie = result.getResponse().getCookie("splitease_refresh_token");
+        assertThat(cookie).isNotNull();
+        return cookie.getValue();
     }
 
     private TestUser register(String name, String email, String password) throws Exception {
