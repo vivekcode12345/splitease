@@ -18,6 +18,10 @@ SplitEase helps groups track shared expenses, understand balances, and settle up
 - Edit expenses with optimistic version checks; only the creator or a group admin may edit.
 - Review member balances and spending by category.
 - Record settlements and view payment history.
+- Search, filter (category, payer, date range, amount range), sort, and paginate expenses and settlements.
+- Export filtered expenses to CSV (streamed, formula-injection protected, max 10,000 rows).
+- Leave a group, or — as an admin — remove members and change roles, once the member's balance is settled.
+- Review a per-group activity feed recording expense, settlement, and membership events.
 - Generate fewer suggested payments with a greedy min-cash-flow heuristic.
 - Serialize money writes within each group and prevent duplicate POST submissions with optional UUID idempotency keys.
 - Use JWT authentication for the REST API.
@@ -123,6 +127,16 @@ erDiagram
         json response_body
         timestamp created_at
     }
+    ACTIVITY_LOG {
+        bigint id PK
+        bigint group_id FK
+        bigint actor_id FK
+        string type
+        string entity_type
+        bigint entity_id
+        string summary
+        timestamp created_at
+    }
 
     USERS ||--o{ EXPENSE_GROUPS : creates
     EXPENSE_GROUPS ||--o{ GROUP_MEMBERS : has
@@ -137,6 +151,8 @@ erDiagram
     USERS ||--o{ SETTLEMENTS : pays
     USERS ||--o{ SETTLEMENTS : receives
     USERS ||--o{ IDEMPOTENCY_KEYS : owns
+    EXPENSE_GROUPS ||--o{ ACTIVITY_LOG : records
+    USERS ||--o{ ACTIVITY_LOG : acts
 ```
 
 ## API overview
@@ -151,14 +167,19 @@ All routes below are under the `/api` context path. Protected routes require `Au
 | `GET`, `POST` | `/api/v1/groups` | List the user's groups or create a group |
 | `POST` | `/api/v1/groups/join` | Join a group using an invite code |
 | `GET` | `/api/v1/groups/{groupId}` | Get group details and members |
-| `GET` | `/api/v1/groups/{groupId}/expenses` | List expenses |
+| `GET` | `/api/v1/groups/{groupId}/expenses` | List expenses in a `{content, page, size, totalElements, totalPages}` envelope. Params: `page` (0), `size` (20, max 100), `sort` (`createdAt`\|`totalAmount`\|`description`, default `createdAt,desc`), `q`, `category`, `paidBy`, `from`, `to`, `minAmount`, `maxAmount`. Invalid params return `400 INVALID_QUERY_PARAM` |
 | `POST` | `/api/v1/groups/{groupId}/expenses` | Create an expense; optional `Idempotency-Key: <UUID>` replays matching requests |
 | `PUT` | `/api/v1/groups/{groupId}/expenses/{expenseId}` | Edit as creator/admin using the loaded `version`; returns updated metadata, stale versions return 409 |
 | `DELETE` | `/api/v1/groups/{groupId}/expenses/{expenseId}` | Delete an expense as its creator or a group admin |
+| `GET` | `/api/v1/groups/{groupId}/expenses/export.csv` | Stream filtered expenses as CSV (same filters, no pagination, max 10,000 rows); cells starting with `= + - @` are neutralized |
 | `GET` | `/api/v1/groups/{groupId}/balances` | Read member balances and category totals |
 | `GET` | `/api/v1/groups/{groupId}/balances/simplify` | Get simplified payment suggestions |
-| `GET` | `/api/v1/groups/{groupId}/settlements` | List settlements |
+| `GET` | `/api/v1/groups/{groupId}/settlements` | List settlements in the same paginated envelope (`page`, `size`) |
 | `POST` | `/api/v1/groups/{groupId}/settlements` | Record a settlement; optional `Idempotency-Key: <UUID>` replays matching requests |
+| `DELETE` | `/api/v1/groups/{groupId}/members/me` | Leave the group; requires a settled balance (`409 BALANCE_NOT_SETTLED`, `409 LAST_ADMIN`, `409 LAST_MEMBER`) |
+| `DELETE` | `/api/v1/groups/{groupId}/members/{userId}` | Admin removes a settled member; same 409 rules |
+| `PUT` | `/api/v1/groups/{groupId}/members/{userId}/role` | Admin changes a member's role to `ADMIN` or `MEMBER`; last admin cannot be demoted while other members exist |
+| `GET` | `/api/v1/groups/{groupId}/activity` | Paginated activity feed, newest first (members only) |
 
 Swagger UI is available at [`http://localhost:8080/api/swagger-ui.html`](http://localhost:8080/api/swagger-ui.html) when the backend runs with the `dev` profile. API docs are disabled by default.
 
@@ -237,6 +258,8 @@ docker-compose.yml       Local MySQL, backend, and frontend stack
 - Expense and settlement writes use a pessimistic lock on the group row. Writes within one group are serialized; separate groups remain independent. Lock contention is reported as `503 GROUP_BUSY`.
 - Expense and settlement POSTs accept an optional UUID `Idempotency-Key`. Matching retries replay the saved response; keys older than 24 hours are cleaned up hourly. Reusing a key with a different body returns `422 IDEMPOTENCY_KEY_REUSED`. A request racing its first submission may receive `409 IDEMPOTENCY_IN_PROGRESS`.
 - Account recovery, email verification, multi-factor authentication, and refresh-token rotation are not implemented.
+- Member removal requires a settled balance (within 0.01); the last admin cannot leave, be removed, or be demoted while other members remain, and the last member cannot leave. Groups cannot be deleted. Removed members' historical expenses and settlements stay visible, but editing an expense to include a removed user returns `400 INVALID_PARTICIPANT`. See [ADR 0002](docs/adr/0002-member-lifecycle-and-activity-log.md).
+- Activity entries are written in the same transaction as the business change and contain server-generated summaries without email addresses. CSV export is streamed in chunks, capped at 10,000 rows (`422 EXPORT_TOO_LARGE`), and neutralizes cells starting with `=`, `+`, `-`, `@`, tab, or carriage return.
 
 ## Roadmap
 
