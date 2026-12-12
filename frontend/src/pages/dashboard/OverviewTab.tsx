@@ -2,20 +2,24 @@ import * as React from "react";
 import { settlementsApi } from "../../api/settlements";
 import type { BalanceResponse, CategorySummaryResponse } from "../../types";
 import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-  Cell,
-} from "recharts";
+  CheckCircle2,
+  Scale,
+  TrendingUp,
+  Users,
+  Wallet,
+} from "lucide-react";
 
 interface OverviewTabProps {
   groupId: number;
+  currentUserId: number;
+  refreshKey: number;
 }
 
-const OverviewTab: React.FC<OverviewTabProps> = ({ groupId }) => {
+const OverviewTab: React.FC<OverviewTabProps> = ({
+  groupId,
+  currentUserId,
+  refreshKey,
+}) => {
   const [data, setData] = React.useState<{
     members: BalanceResponse[];
     categorySummary: CategorySummaryResponse[];
@@ -34,7 +38,7 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ groupId }) => {
       }
     };
     load();
-  }, [groupId]);
+  }, [groupId, refreshKey]);
 
   if (loading) return <div className="text-muted">Loading balances...</div>;
   if (!data) return null;
@@ -43,60 +47,95 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ groupId }) => {
     (sum, m) => sum + parseFloat(m.totalPaid),
     0,
   );
-  const currentUserNet = data.members[0]?.netBalance || "0.00";
+  const currentUserNet =
+    data.members.find((member) => member.userId === currentUserId)?.netBalance ??
+    "0.00";
   const netBalance = parseFloat(currentUserNet);
   const isOwed = netBalance > 0;
   const isOwing = netBalance < 0;
-  const balanceTone = isOwing
-    ? "border-negative-border bg-negative-soft text-negative"
-    : "border-positive-border bg-positive-soft text-positive";
 
   const categoryData: { name: string; value: number }[] =
     data.categorySummary.map((c) => ({
       name: c.category,
       value: parseFloat(c.total),
     }));
-  const chartColors = ["#0F172A", "#059669", "#E11D48", "#64748B"];
+  const netBalanceCaption = isOwed
+    ? `You are owed ₹${Math.abs(netBalance).toLocaleString()}`
+    : isOwing
+      ? `You owe ₹${Math.abs(netBalance).toLocaleString()}`
+      : "You are settled up";
+  const pendingMemberCount = data.members.filter(
+    (member) => parseFloat(member.netBalance) !== 0,
+  ).length;
+  const kpis = [
+    {
+      label: "Total Group Spend",
+      value: `₹${totalSpend.toLocaleString()}`,
+      caption: "Across all split expenses",
+      icon: Wallet,
+      iconTone: "bg-slate-100 text-brand",
+      valueTone: "text-brand",
+    },
+    {
+      label: "Your Net Balance",
+      value: `${isOwed ? "+" : isOwing ? "-" : ""}₹${Math.abs(netBalance).toLocaleString()}`,
+      caption: netBalanceCaption,
+      icon: isOwing ? Scale : TrendingUp,
+      iconTone: isOwing
+        ? "bg-negative-soft text-negative"
+        : "bg-positive-soft text-positive",
+      valueTone: isOwing
+        ? "text-negative"
+        : isOwed
+          ? "text-positive"
+          : "text-brand",
+    },
+    {
+      label: "Members",
+      value: `${data.members.length}`,
+      caption: "Active participants",
+      icon: Users,
+      iconTone: "bg-slate-100 text-brand",
+      valueTone: "text-brand",
+    },
+    {
+      label: "Pending Settlements",
+      value: `${pendingMemberCount}`,
+      caption: pendingMemberCount > 0 ? "Simplification ready" : "All balances settled",
+      icon: CheckCircle2,
+      iconTone: "bg-positive-soft text-positive",
+      valueTone: "text-brand",
+    },
+  ];
 
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-2xl border border-border bg-surface p-6 shadow-card">
-          <p className="text-sm font-medium text-muted">
-            Total Group Spend
-          </p>
-          <p className="mt-1 text-2xl font-bold text-brand tabular-nums">
-            ₹{totalSpend.toLocaleString()}
-          </p>
-        </div>
-        <div className="rounded-2xl border border-border bg-surface p-6 shadow-card">
-          <p className="text-sm font-medium text-muted">Your Net Balance</p>
-          <p
-            className={`mt-2 inline-flex rounded-full border px-3 py-1 text-2xl font-bold tabular-nums ${balanceTone}`}
+        {kpis.map(({ label, value, caption, icon: Icon, iconTone, valueTone }) => (
+          <div
+            key={label}
+            className="rounded-2xl border border-border bg-surface p-5 shadow-card"
           >
-            {isOwed ? "+₹" : isOwing ? "-₹" : "₹"}
-            {Math.abs(netBalance).toLocaleString()}
-          </p>
-        </div>
-        <div className="rounded-2xl border border-border bg-surface p-6 shadow-card">
-          <p className="text-sm font-medium text-muted">Members</p>
-          <p className="mt-1 text-2xl font-bold text-brand tabular-nums">
-            {data.members.length}
-          </p>
-        </div>
-        <div className="rounded-2xl border border-border bg-surface p-6 shadow-card">
-          <p className="text-sm font-medium text-muted">
-            Pending Settlements
-          </p>
-          <p className="mt-1 text-2xl font-bold text-brand tabular-nums">
-            {data.members.filter((m) => parseFloat(m.netBalance) !== 0).length}
-          </p>
-        </div>
+            <div className="flex items-start justify-between gap-3">
+              <p className="text-sm font-medium text-muted">{label}</p>
+              <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${iconTone}`}>
+                <Icon size={18} />
+              </span>
+            </div>
+            <p className={`mt-4 text-2xl font-bold tracking-tight tabular-nums ${valueTone}`}>
+              {value}
+            </p>
+            <p className="mt-1 text-xs text-muted">{caption}</p>
+          </div>
+        ))}
       </div>
 
       <div className="rounded-2xl border border-border bg-surface shadow-card">
-        <div className="flex items-center justify-between border-b border-border p-6">
-          <h2 className="text-lg font-bold text-brand">Member Balances</h2>
+        <div className="flex items-center justify-between border-b border-border px-6 py-5">
+          <div>
+            <h2 className="text-lg font-bold text-brand">Member Balances</h2>
+            <p className="mt-1 text-sm text-muted">Net contribution vs. share</p>
+          </div>
         </div>
         <div className="divide-y divide-border">
           {data.members.map((m) => (
@@ -116,63 +155,71 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ groupId }) => {
                   </p>
                 </div>
               </div>
-              <div
-                className={`inline-flex rounded-full border px-3 py-1 text-sm font-bold tabular-nums ${
-                  parseFloat(m.netBalance) < 0
-                    ? "border-negative-border bg-negative-soft text-negative"
-                    : "border-positive-border bg-positive-soft text-positive"
-                }`}
-              >
-                {parseFloat(m.netBalance) >= 0 ? "+" : ""}₹
-                {Math.abs(parseFloat(m.netBalance)).toLocaleString()}
-              </div>
+              {(() => {
+                const memberNet = parseFloat(m.netBalance);
+                const amount = `₹${Math.abs(memberNet).toLocaleString()}`;
+                const status = memberNet > 0
+                  ? { label: `Gets back ${amount}`, tone: "border-positive-border bg-positive-soft text-positive" }
+                  : memberNet < 0
+                    ? { label: `Owes ${amount}`, tone: "border-negative-border bg-negative-soft text-negative" }
+                    : { label: "Settled", tone: "border-positive-border bg-positive-soft text-positive" };
+                return (
+                  <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold tabular-nums ${status.tone}`}>
+                    {status.label}
+                  </span>
+                );
+              })()}
             </div>
           ))}
         </div>
       </div>
 
       <div className="rounded-2xl border border-border bg-surface shadow-card">
-        <div className="flex items-center justify-between border-b border-border p-6">
-          <h2 className="text-lg font-bold text-brand">
-            Spending by Category
-          </h2>
+        <div className="flex items-center justify-between border-b border-border px-6 py-5">
+          <div>
+            <h2 className="text-lg font-bold text-brand">Spending by Category</h2>
+            <p className="mt-1 text-sm text-muted">A breakdown of group expenses</p>
+          </div>
         </div>
-        <div className="p-6">
-          <ResponsiveContainer width="100%" height={240}>
-            <BarChart data={categoryData}>
-              <XAxis
-                dataKey="name"
-                axisLine={false}
-                tick={{ fontSize: 12, fill: "#64748B" }}
-              />
-              <YAxis
-                axisLine={false}
-                tick={{ fontSize: 12, fill: "#64748B" }}
-                hide
-              />
-              <Tooltip
-                formatter={(value) => [
-                  `₹${Number(value).toLocaleString()}`,
-                  "Spend",
-                ]}
-                contentStyle={{
-                  backgroundColor: "#FFFFFF",
-                  border: "1px solid #E2E8F0",
-                  borderRadius: "12px",
-                  boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
-                }}
-                labelStyle={{ color: "#64748B" }}
-              />
-              <Bar dataKey="value" radius={[4, 4, 0, 0]}>
-                {categoryData.map((category, index) => (
-                  <Cell
-                    key={category.name}
-                    fill={chartColors[index % chartColors.length]}
-                  />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
+        <div className="max-h-64 space-y-5 overflow-y-auto p-6">
+          {categoryData.length === 0 ? (
+            <p className="py-8 text-center text-sm text-muted">
+              No category spending to show yet.
+            </p>
+          ) : (
+            categoryData.map(({ name, value }, index) => {
+              const share = totalSpend > 0 ? (value / totalSpend) * 100 : 0;
+              const barTones = ["bg-brand", "bg-positive", "bg-negative", "bg-slate-500"];
+              return (
+                <div key={name}>
+                  <div className="mb-2 flex items-center justify-between gap-4">
+                    <span className="truncate text-sm font-medium text-brand">{name}</span>
+                    <div className="flex shrink-0 items-center gap-3 text-sm">
+                      <span className="font-semibold text-brand tabular-nums">
+                        ₹{value.toLocaleString()}
+                      </span>
+                      <span className="w-12 text-right text-xs text-muted tabular-nums">
+                        {share.toFixed(1)}%
+                      </span>
+                    </div>
+                  </div>
+                  <div
+                    role="progressbar"
+                    aria-label={`${name} share of spending`}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Number(share.toFixed(1))}
+                    className="h-2 overflow-hidden rounded-full bg-slate-100"
+                  >
+                    <div
+                      className={`h-full rounded-full transition-[width] duration-300 ${barTones[index % barTones.length]}`}
+                      style={{ width: `${share}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })
+          )}
         </div>
       </div>
     </div>

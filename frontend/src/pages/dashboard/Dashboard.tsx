@@ -1,5 +1,4 @@
 import * as React from "react";
-import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { groupsApi } from "../../api/groups";
 import type { GroupResponse } from "../../types";
@@ -10,14 +9,30 @@ import { SettleTab } from "./SettleTab";
 import { SettlementsTab } from "./SettlementsTab";
 import { CreateGroupModal } from "../../components/groups/CreateGroupModal";
 import { JoinGroupModal } from "../../components/groups/JoinGroupModal";
+import { AddExpenseModal } from "../../components/expenses/AddExpenseModal";
 import { Button } from "../../components/ui/Button";
-import { Copy, Menu, Plus } from "lucide-react";
+import {
+  ArrowLeftRight,
+  Check,
+  Copy,
+  History,
+  LayoutDashboard,
+  PanelLeft,
+  Plus,
+  ReceiptText,
+} from "lucide-react";
 import { Toast } from "../../components/ui/Toast";
 
 type Tab = "overview" | "expenses" | "settle" | "settlements";
 
+const tabs: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
+  { id: "overview", label: "Overview", icon: LayoutDashboard },
+  { id: "expenses", label: "Expenses", icon: ReceiptText },
+  { id: "settle", label: "Smart Settle", icon: ArrowLeftRight },
+  { id: "settlements", label: "Settlements", icon: History },
+];
+
 const Dashboard: React.FC = () => {
-  const navigate = useNavigate();
   const { logout, user } = useAuth();
   const [groups, setGroups] = React.useState<GroupResponse[]>([]);
   const [activeGroup, setActiveGroup] = React.useState<GroupResponse | null>(
@@ -26,6 +41,9 @@ const Dashboard: React.FC = () => {
   const [activeTab, setActiveTab] = React.useState<Tab>("overview");
   const [createGroupOpen, setCreateGroupOpen] = React.useState(false);
   const [joinGroupOpen, setJoinGroupOpen] = React.useState(false);
+  const [addExpenseOpen, setAddExpenseOpen] = React.useState(false);
+  const [refreshKey, setRefreshKey] = React.useState(0);
+  const [inviteCopied, setInviteCopied] = React.useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = React.useState(() =>
     typeof window !== "undefined" &&
     window.matchMedia("(min-width: 768px)").matches,
@@ -103,8 +121,19 @@ const Dashboard: React.FC = () => {
   };
 
   const copyInviteCode = async (code: string) => {
-    await navigator.clipboard.writeText(code);
-    setToast({ message: "Invite code copied to clipboard!", type: "success" });
+    try {
+      await navigator.clipboard.writeText(code);
+      setInviteCopied(true);
+      window.setTimeout(() => setInviteCopied(false), 1800);
+    } catch (err) {
+      setToast({
+        message:
+          err instanceof Error
+            ? err.message
+            : "Could not copy the invite code",
+        type: "error",
+      });
+    }
   };
 
   if (loading || !user) return null;
@@ -132,6 +161,7 @@ const Dashboard: React.FC = () => {
           const group = groups.find((g) => g.id === id);
           setActiveGroup(group || null);
           setActiveTab("overview");
+          setIsSidebarOpen(false);
         }}
         onCreateGroup={() => setCreateGroupOpen(true)}
         onJoinGroup={() => setJoinGroupOpen(true)}
@@ -145,81 +175,98 @@ const Dashboard: React.FC = () => {
           isSidebarOpen ? "md:ml-64" : "md:ml-0"
         }`}
       >
-        <header className="z-20 flex min-h-16 flex-col gap-2 border-b border-border bg-surface px-4 py-3 md:h-16 md:flex-row md:items-center md:justify-between md:px-6 md:py-0">
-          <div className="flex min-w-0 items-center gap-2 sm:gap-4">
-            <button
-              type="button"
-              onClick={() => setIsSidebarOpen((open) => !open)}
-              aria-controls="dashboard-sidebar"
-              aria-label={isSidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
-              aria-expanded={isSidebarOpen}
-              title={isSidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
-              className="flex h-9 w-9 items-center justify-center rounded-md text-muted transition-colors hover:bg-slate-100 hover:text-brand"
-            >
-              <Menu size={20} />
-            </button>
-            {activeGroup && (
+        <header className="z-20 shrink-0 border-b border-border bg-surface">
+          <div className="flex h-16 items-center justify-between gap-4 px-4 md:px-6">
+            <div className="flex min-w-0 items-center gap-3">
               <button
                 type="button"
-                onClick={() => navigate("/login")}
-                className="text-muted transition-colors hover:text-brand"
+                onClick={() => setIsSidebarOpen((open) => !open)}
+                aria-controls="dashboard-sidebar"
+                aria-label={isSidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+                aria-expanded={isSidebarOpen}
+                title={isSidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+                className="flex h-9 w-9 items-center justify-center rounded-md text-muted transition-colors hover:bg-slate-100 hover:text-brand"
               >
-                ← Back
+                <PanelLeft size={18} />
               </button>
-            )}
-            <h1 className="truncate text-base font-bold text-brand sm:text-lg">
-              {activeGroup?.name || "Select a group"}
-            </h1>
+              <span aria-hidden="true" className="h-5 w-px shrink-0 bg-border" />
+              <h1 className="truncate text-lg font-semibold tracking-tight text-brand">
+                {activeGroup?.name || "Select a group"}
+              </h1>
+              {activeGroup && (
+                <div className="hidden shrink-0 items-center gap-2 sm:flex">
+                  <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+                    {activeGroup.userRole}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => copyInviteCode(activeGroup.inviteCode)}
+                    aria-label={
+                      inviteCopied ? "Invite code copied" : "Copy invite code"
+                    }
+                    title={inviteCopied ? "Copied!" : "Copy invite code"}
+                    className="inline-flex items-center gap-2 rounded-md border border-border bg-canvas px-2.5 py-1 font-mono text-xs text-brand transition-colors hover:border-slate-300"
+                  >
+                    {inviteCopied ? (
+                      <Check size={13} className="text-positive" />
+                    ) : (
+                      <Copy size={13} />
+                    )}
+                    {activeGroup.inviteCode}
+                    {inviteCopied && (
+                      <span className="font-sans text-positive">Copied!</span>
+                    )}
+                  </button>
+                </div>
+              )}
+            </div>
             {activeGroup && (
-              <div className="ml-2 flex shrink-0 items-center gap-2 sm:ml-4">
-                <span className="text-xs font-medium uppercase tracking-wider text-muted">
-                  {activeGroup.userRole}
-                </span>
+              <div className="flex shrink-0 items-center gap-2">
+                <Button
+                  variant="default"
+                  size="sm"
+                  className="rounded-lg"
+                  onClick={() => setAddExpenseOpen(true)}
+                >
+                  <Plus size={16} />
+                  <span className="hidden sm:inline">Add Expense</span>
+                  <span className="sm:hidden">Add</span>
+                </Button>
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => copyInviteCode(activeGroup.inviteCode)}
+                  aria-label="Settle up"
+                  className="rounded-lg"
+                  onClick={() => setActiveTab("settle")}
                 >
-                  <Copy size={14} /> {activeGroup.inviteCode}
+                  <ArrowLeftRight size={15} />
+                  <span className="hidden sm:inline">Settle Up</span>
                 </Button>
               </div>
             )}
           </div>
           {activeGroup && (
-            <div className="flex max-w-full items-center gap-2 overflow-x-auto pb-1 md:pb-0">
-              <Button
-                variant={activeTab === "overview" ? "default" : "outline"}
-                size="sm"
-                aria-pressed={activeTab === "overview"}
-                onClick={() => setActiveTab("overview")}
-              >
-                Overview
-              </Button>
-              <Button
-                variant={activeTab === "expenses" ? "default" : "outline"}
-                size="sm"
-                aria-pressed={activeTab === "expenses"}
-                onClick={() => setActiveTab("expenses")}
-              >
-                Expenses
-              </Button>
-              <Button
-                variant={activeTab === "settle" ? "default" : "outline"}
-                size="sm"
-                aria-pressed={activeTab === "settle"}
-                onClick={() => setActiveTab("settle")}
-              >
-                Smart Settle
-              </Button>
-              <Button
-                variant={activeTab === "settlements" ? "default" : "outline"}
-                size="sm"
-                aria-pressed={activeTab === "settlements"}
-                onClick={() => setActiveTab("settlements")}
-              >
-                Settlements
-              </Button>
-            </div>
+            <nav
+              aria-label="Group navigation"
+              className="flex h-12 items-stretch gap-6 overflow-x-auto px-4 md:px-6"
+            >
+              {tabs.map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-current={activeTab === id ? "page" : undefined}
+                  onClick={() => setActiveTab(id)}
+                  className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-1 text-sm transition-colors ${
+                    activeTab === id
+                      ? "border-brand font-semibold text-brand"
+                      : "border-transparent font-medium text-muted hover:text-brand"
+                  }`}
+                >
+                  <Icon size={16} />
+                  {label}
+                </button>
+              ))}
+            </nav>
           )}
         </header>
 
@@ -249,12 +296,18 @@ const Dashboard: React.FC = () => {
           ) : (
             <>
               {activeTab === "overview" && (
-                <OverviewTab groupId={activeGroup.id} />
+                <OverviewTab
+                  groupId={activeGroup.id}
+                  currentUserId={user.id}
+                  refreshKey={refreshKey}
+                />
               )}
               {activeTab === "expenses" && (
-                <ExpensesTab groupId={activeGroup.id} />
+                <ExpensesTab groupId={activeGroup.id} refreshKey={refreshKey} />
               )}
-              {activeTab === "settle" && <SettleTab groupId={activeGroup.id} />}
+              {activeTab === "settle" && (
+                <SettleTab groupId={activeGroup.id} refreshKey={refreshKey} />
+              )}
               {activeTab === "settlements" && (
                 <SettlementsTab groupId={activeGroup.id} />
               )}
@@ -273,6 +326,18 @@ const Dashboard: React.FC = () => {
         onClose={() => setJoinGroupOpen(false)}
         onSuccess={handleJoinGroup}
       />
+      {activeGroup && (
+        <AddExpenseModal
+          isOpen={addExpenseOpen}
+          onClose={() => setAddExpenseOpen(false)}
+          groupId={activeGroup.id}
+          onSuccess={() => {
+            setAddExpenseOpen(false);
+            setRefreshKey((key) => key + 1);
+            setToast({ message: "Expense created successfully!", type: "success" });
+          }}
+        />
+      )}
     </div>
   );
 };

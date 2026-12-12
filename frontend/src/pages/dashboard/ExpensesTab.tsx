@@ -8,9 +8,10 @@ import { AddExpenseModal } from '../../components/expenses/AddExpenseModal';
 
 interface ExpensesTabProps {
     groupId: number;
+    refreshKey: number;
 }
 
-const ExpensesTab: React.FC<ExpensesTabProps> = ({ groupId }) => {
+const ExpensesTab: React.FC<ExpensesTabProps> = ({ groupId, refreshKey }) => {
     const [expenses, setExpenses] = React.useState<ExpenseResponse[]>([]);
     const [modalOpen, setModalOpen] = React.useState(false);
     const [loading, setLoading] = React.useState(false);
@@ -31,7 +32,7 @@ const ExpensesTab: React.FC<ExpensesTabProps> = ({ groupId }) => {
 
     React.useEffect(() => {
         loadData();
-    }, [groupId]);
+    }, [groupId, refreshKey]);
 
     const handleDelete = async (expenseId: number) => {
         if (!window.confirm('Delete this expense?')) return;

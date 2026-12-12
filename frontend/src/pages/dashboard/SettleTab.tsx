@@ -8,9 +8,10 @@ import { Send, RefreshCw } from 'lucide-react';
 
 interface SettleTabProps {
     groupId: number;
+    refreshKey: number;
 }
 
-const SettleTab: React.FC<SettleTabProps> = ({ groupId }) => {
+const SettleTab: React.FC<SettleTabProps> = ({ groupId, refreshKey }) => {
     const [balances, setBalances] = React.useState<BalanceResponse[]>([]);
     const [simplified, setSimplified] = React.useState<{
         rawTransactionCount: number;
@@ -42,7 +43,7 @@ const SettleTab: React.FC<SettleTabProps> = ({ groupId }) => {
 
     React.useEffect(() => {
         loadData();
-    }, [groupId]);
+    }, [groupId, refreshKey]);
 
     const handleSettle = async (tx: SimplifiedTransactionDto) => {
         setSelectedTransaction(tx);

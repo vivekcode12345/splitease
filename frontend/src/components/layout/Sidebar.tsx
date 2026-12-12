@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { LogOut, Users, Plus, LogIn, Shield, X } from 'lucide-react';
+import { LogOut, Users, Plus, LogIn, X } from 'lucide-react';
 
 interface GroupOption {
     id: number;
@@ -51,24 +51,14 @@ const Sidebar: React.FC<SidebarProps> = ({
                         SplitEase
                     </span>
                 </div>
-                <div className="flex items-center gap-3">
-                    <button
-                        type="button"
-                        onClick={onClose}
-                        aria-label="Close sidebar"
-                        className="text-slate-400 transition-colors hover:text-slate-700 md:hidden"
-                    >
-                        <X size={20} />
-                    </button>
-                    <button
-                        type="button"
-                        onClick={onLogout}
-                        aria-label="Log out"
-                        className="text-slate-400 transition-colors hover:text-rose-600"
-                    >
-                        <LogOut size={20} />
-                    </button>
-                </div>
+                <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Close sidebar"
+                    className="text-muted transition-colors hover:text-brand md:hidden"
+                >
+                    <X size={20} />
+                </button>
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
@@ -93,14 +83,16 @@ const Sidebar: React.FC<SidebarProps> = ({
                                             : 'text-muted hover:bg-slate-50 hover:text-brand'
                                     }`}
                                 >
-                                    <Shield
-                                        size={18}
-                                        className={`shrink-0 ${
+                                    <span
+                                        aria-hidden="true"
+                                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sm font-semibold ${
                                             activeGroupId === group.id
-                                                ? 'text-white/70'
-                                                : 'text-muted'
+                                                ? 'bg-white/15 text-white'
+                                                : 'bg-slate-100 text-brand'
                                         }`}
-                                    />
+                                    >
+                                        {group.name.charAt(0).toUpperCase()}
+                                    </span>
                                     <div className="flex-1 min-w-0">
                                         <p className="text-sm font-medium truncate">
                                             {group.name}
@@ -124,7 +116,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                     <Button
                         variant="default"
                         onClick={onCreateGroup}
-                        className="w-full"
+                        className="h-9 w-full rounded-lg text-sm"
                         size="sm"
                     >
                         <Plus size={16} /> Create Group
@@ -132,7 +124,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                     <Button
                         variant="outline"
                         onClick={onJoinGroup}
-                        className="w-full mt-2"
+                        className="mt-2 h-9 w-full rounded-lg text-sm"
                         size="sm"
                     >
                         <LogIn size={16} /> Join via Invite Code
@@ -140,20 +132,29 @@ const Sidebar: React.FC<SidebarProps> = ({
                 </div>
             </div>
 
-            <div className="p-4 border-t border-slate-200">
+            <div className="border-t border-border p-4">
                 {user && (
                     <div className="flex items-center gap-3 px-2">
-                        <div className="w-8 h-8 rounded-full bg-slate-200 flex items-center justify-center text-slate-600">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-sm font-semibold text-brand">
                             {user.name.charAt(0).toUpperCase()}
                         </div>
                         <div className="flex-1 min-w-0">
-                            <p className="text-sm font-medium text-slate-900 truncate">
+                            <p className="truncate text-sm font-medium text-brand">
                                 {user.name}
                             </p>
-                            <p className="text-xs text-slate-500 truncate">
+                            <p className="truncate text-xs text-muted">
                                 {user.email}
                             </p>
                         </div>
+                        <button
+                            type="button"
+                            onClick={onLogout}
+                            aria-label="Log out"
+                            title="Log out"
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-negative-soft hover:text-negative"
+                        >
+                            <LogOut size={17} />
+                        </button>
                     </div>
                 )}
             </div>
